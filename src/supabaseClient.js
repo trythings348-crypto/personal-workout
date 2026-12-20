@@ -1,0 +1,73 @@
+import { createClient } from '@supabase/supabase-js'
+
+const url = import.meta.env.VITE_SUPABASE_URL
+const key = import.meta.env.VITE_SUPABASE_ANON_KEY
+export const isCloud = Boolean(url && key)
+const sb = isCloud ? createClient(url, key) : null
+
+const LS = 'workout-os-v1'
+const blank = () => ({
+  workouts: [], prs: {}, bodyweight: 80,
+  schedule: Array.from({ length: 7 }, (_, d) => ({ day_of_week: d, title: '', session_type: '', reminder_note: '' })),
+})
+const readLocal = () => { try { return { ...blank(), ...JSON.parse(localStorage.getItem(LS) || '{}') } } catch { return blank() } }
+export const saveLocal = (d) => { try { localStorage.setItem(LS, JSON.stringify(d)) } catch {} }
+const parse = (s) => { try { return JSON.parse(s) || {} } catch { return { text: s || '' } } }
+
+// Extended v1 metadata lives as JSON in workouts.notes, so core columns stay untouched.
+export async function load() {
+  const local = readLocal()
+  if (!sb) return { data: local, status: 'local' }
+  try {
+    const [w, p, s] = await Promise.all([
+      sb.from('workouts').select('*').order('created_at', { ascending: false }),
+      sb.from('personal_records').select('*'),
+      sb.from('schedule').select('*'),
+    ])
+    if (w.error || p.error || s.error) throw new Error('read failed')
+    const workouts = w.data.map((r) => {
+      const m = parse(r.notes)
+      return { ...r, notes: m.text || '', duration_seconds: r.duration_seconds ?? m.duration_seconds ?? 0,
+        exercises: m.exercises || [], conditioning: m.conditioning || {}, mobility: m.mobility || null,
+        sauna: m.sauna || null, pr_count: m.pr_count || 0 }
+    })
+    const prs = {}
+    p.data.forEach((r) => { prs[r.exercise_name.toLowerCase()] = r })
+    const schedule = local.schedule.map((d) => s.data.find((x) => x.day_of_week === d.day_of_week) || d)
+    const data = { ...local, workouts, prs, schedule }
+    saveLocal(data)
+    return { data, status: 'cloud' }
+  } catch { return { data: local, status: 'offline' } }
+}
+
+export async function pushWorkout(w, prs) {
+  if (!sb) return true
+  try {
+    const meta = { text: w.notes, duration_seconds: w.duration_seconds, exercises: w.exercises,
+      conditioning: w.conditioning, mobility: w.mobility, sauna: w.sauna, pr_count: w.pr_count }
+    const { error } = await sb.from('workouts').insert({ id: w.id, workout_date: w.workout_date,
+      session_type: w.session_type, resting_hr: w.resting_hr, rpe: w.rpe, notes: JSON.stringify(meta), ai_feedback: null })
+    if (error) throw error
+    const core = [], ext = []
+    w.exercises.forEach((e) => e.sets.forEach((s, i) => {
+      const base = { workout_id: w.id, exercise_name: e.name, set_number: i + 1,
+        weight_kg: Number(s.weight) || 0, reps: Number(s.reps) || null, volume: s.volume, is_pr: s.is_pr }
+      core.push(base)
+      ext.push({ ...base, muscle_group: e.muscle, exercise_mode: e.mode, added_load_kg: e.mode === 'weight' ? 0 : Number(s.weight) || 0,
+        duration_sec: Number(s.sec) || null, is_drop_set: !!s.drop, superset_group: e.superset || null, image_url: null })
+    }))
+    if (core.length) {
+      const r = await sb.from('sets').insert(ext)
+      if (r.error) { const r2 = await sb.from('sets').insert(core); if (r2.error) throw r2.error }
+    }
+    const rows = Object.values(prs)
+    if (rows.length) { const r = await sb.from('personal_records').upsert(rows, { onConflict: 'exercise_name' }); if (r.error) throw r.error }
+    return true
+  } catch { return false }
+}
+
+export async function pushSchedule(schedule) {
+  if (!sb) return true
+  const { error } = await sb.from('schedule').upsert(schedule, { onConflict: 'day_of_week' })
+  return !error
+}
