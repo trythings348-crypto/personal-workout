@@ -1,6 +1,8 @@
+import WeeklyBodyCard from './components/WeeklyBodyCard.jsx'
+import { AnatomyThumb, LEVEL_LABELS } from './components/AnatomyFigure.jsx'
 import { useEffect, useRef, useState } from 'react'
 import { LineChart, Line, XAxis, YAxis, Tooltip, ResponsiveContainer, CartesianGrid, ReferenceLine } from 'recharts'
-import { isCloud, load, saveLocal, pushWorkout, pushSchedule, pushTemplate, deleteTemplate, pushNotes, pushProfile, pushDaily, pushMedia, cloudUrl, cloudKey } from './supabaseClient'
+import { isCloud, load, saveLocal, pushWorkout, pushSchedule, pushTemplate, deleteTemplate, pushNotes, pushProfile, pushDaily, pushMedia, cloudUrl, cloudKey, pushRecTemplate, deleteRecTemplate, pushGoals } from './supabaseClient'
 
 /* ---------- helpers ---------- */
 const n = (v) => parseFloat(v) || 0
@@ -8,7 +10,7 @@ const uid = () => (crypto.randomUUID ? crypto.randomUUID() : String(Date.now() +
 const today = () => new Date().toLocaleDateString('en-CA')
 const clock = (s) => { const h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60), x = s % 60, p = (v) => String(v).padStart(2, '0'); return (h ? h + ':' : '') + p(m) + ':' + p(x) }
 const key = (s) => s.trim().toLowerCase()
-const MUSCLES = ['Abdominals', 'Abductors', 'Adductors', 'Biceps', 'Calves', 'Cardio', 'Chest', 'Forearms', 'Full Body', 'Glutes', 'Hamstrings', 'Lats', 'Lower Back', 'Neck', 'Quadriceps', 'Shoulders (Front)', 'Shoulders (Side)', 'Shoulders (Rear)', 'Traps', 'Triceps', 'Upper Back']
+const MUSCLES = ['Abdominals', 'Abductors', 'Adductors', 'Biceps', 'Calves', 'Cardio', 'Chest', 'Forearms', 'Full Body', 'Glutes', 'Hamstrings', 'Lats', 'Lower Back', 'Neck', 'Obliques', 'Quadriceps', 'Shoulders (Front)', 'Shoulders (Side)', 'Shoulders (Rear)', 'Tibialis', 'Traps', 'Triceps', 'Upper Back']
 const CANON = { Quads: 'Quadriceps', 'Abs/Core': 'Abdominals', Back: 'Upper Back', Shoulders: 'Shoulders (Front)' }
 const canon = (m) => CANON[m] || m
 const TYPES = ['Strength', 'Conditioning', 'Recovery', 'Mixed', 'Rest']
@@ -63,7 +65,7 @@ const ICON = {
   Schedule: <><rect x="4" y="5" width="16" height="15" rx="2" /><path d="M4 10h16M9 3v4M15 3v4" /></>,
 }
 const Icon = ({ name }) => <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round">{ICON[name]}</svg>
-const Seg = ({ opts, val, on }) => <div className={'seg' + (opts.length > 4 ? ' tight' : '')}>{opts.map((o) => <button key={o} className={o === val ? 'on' : ''} onClick={() => on(o)}>{o}</button>)}</div>
+const Seg = ({ opts, val, on }) => <div className={'seg' + (opts.length > 3 ? ' tight' : '')}>{opts.map((o) => <button key={o} className={o === val ? 'on' : ''} onClick={() => on(o)}>{o}</button>)}</div>
 const Fields = ({ defs, v, set }) => <div className="grid">{defs.map(([k, l, t]) =>
   <label className="f" key={k}><span>{l}</span><input value={v[k] || ''} inputMode={t ? 'text' : 'decimal'} onChange={(e) => set({ ...v, [k]: e.target.value })} /></label>)}</div>
 
@@ -144,7 +146,7 @@ function TemplateEditor({ t, setT, names }) {
         </div>
       </section>) })}
     {domOf(t) === 'Gym' && <><p className="mut">Add exercise</p>
-    <div className="chips">{MUSCLES.map((m) => <button key={m} className="chip" onClick={() => setT({ ...t, exercises: [...t.exercises, mkEx(m)] })}>{m}</button>)}</div></>}
+    <div className="chips">{MUSCLES.map((m) => <button key={m} className="chip" onClick={() => setT({ ...t, exercises: [...t.exercises, mkEx(m)] })}><AnatomyThumb id={toId(m)} size={22} />{m}</button>)}</div></>}
     {domOf(t) !== 'Gym' && <Blocks o={t} set={setT} only={domOf(t) === 'Mobility' ? ['mobility', 'sauna'] : Object.keys(COND)} />}
   </>)
 }
@@ -301,7 +303,7 @@ function Stats({ data }) {
     <h1>Stats</h1>
     <Rolling data={data} />
     <Seg opts={['Volume', 'Exercises', 'Muscles', 'Progress', 'Heatmap', 'ACWR']} val={sub} on={setSub} />
-    {sub === 'Heatmap' ? <section className="card"><Heatmap data={data} /></section> : sub === 'ACWR' ? <AcwrFull data={data} /> : sub === 'Muscles' ? <Muscles data={data} /> : sub === 'Progress' ? <Progress data={data} /> : sub === 'Volume' ? <section className="card">
+    {sub === 'Heatmap' ? <Heatmap data={data} /> : sub === 'ACWR' ? <AcwrFull data={data} /> : sub === 'Muscles' ? <Muscles data={data} /> : sub === 'Progress' ? <Progress data={data} /> : sub === 'Volume' ? <section className="card">
       <Seg opts={['Session', 'Week', 'Month']} val={per} on={setPer} />
       <select value={f} onChange={(e) => setF(e.target.value)}>{opts.map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select>
       <p className="mut">{unitLabel(f)}</p>
@@ -324,7 +326,7 @@ function Stats({ data }) {
   </>)
 }
 
-const DOMS = ['Gym', 'Mobility', 'Conditioning']
+const DOMS = ['Gym', 'Mobility', 'Conditioning', 'Recovery Protocol']
 function Ring({ value, max, label, sub }) {
   const r = 34, c = 2 * Math.PI * r, p = Math.min(1, Math.max(0, value / max))
   return <div className="ring"><svg width="84" height="84" viewBox="0 0 84 84"><circle cx="42" cy="42" r={r} fill="none" stroke="#1f2128" strokeWidth="5" />
@@ -426,7 +428,7 @@ function TodayHome({ data, go, start, goals, setGoals }) {
   const next = rows.find((r) => !isDone(r)), nd = rows.filter(isDone).length
   return (<>
     <section className="card accent">
-      <div className="row between"><h2>Today's goals</h2><span className="mut mono">{nd}/{rows.length}</span></div>
+      <div className="row between"><h2>Today's workouts</h2><span className="mut mono">{nd}/{rows.length}</span></div>
       {rows.length ? rows.map((r) => <div className="goalrow" key={r.id}>
         <button className="goal" onClick={() => toggle(r)}><span className={'box' + (isDone(r) ? ' on' : '')}>{isDone(r) ? '\u2713' : ''}</span><span><b>{r.label}</b><br /><span className="mut small">{r.sub}</span></span></button>
         {!isDone(r) && <button className="btn" onClick={() => start(r.t)}>Start</button>}</div>)
@@ -438,8 +440,9 @@ function TodayHome({ data, go, start, goals, setGoals }) {
   </>)
 }
 
-function Templates({ data, start, onEdit, onNew, onDup, onDelete, onImport }) {
+function Templates({ data, start, onEdit, onNew, onDup, onDelete, onImport, rec }) {
   const [dom, setDom] = useState('Gym'), [day, setDay] = useState('All'), [del, setDel] = useState(null)
+  if (dom === 'Recovery Protocol') return <><h1>Templates</h1><Seg opts={DOMS} val={dom} on={setDom} /><RecoveryTemplates api={rec} /></>
   const list = data.templates.filter((t) => domOf(t) === dom && (day === 'All' || (t.days || []).includes(day)))
   const groups = day === 'All' ? [...DAYS.map((x, i) => [x, list.filter((t) => (t.days || []).includes(i))]), ['Any day', list.filter((t) => !(t.days || []).length)]] : [[DAYS[day], list]]
   const sum = (t) => dom === 'Gym' ? `${t.exercises.length} exercises` : dom === 'Conditioning' ? Object.keys(t.conditioning || {}).map((k) => COND[k]?.label).join(', ') || 'No disciplines'
@@ -546,8 +549,7 @@ const REG = { Chest: [[44, 30, 7, 5], [56, 30, 7, 5]], 'Shoulders (Front)': [[31
   'Upper Back': [[50, 28, 10, 5]], 'Lower Back': [[50, 52, 8, 4]], Traps: [[50, 22, 9, 3]], Neck: [[50, 19, 3, 3]], Glutes: [[44, 61, 6, 5], [56, 61, 6, 5]], Quadriceps: [[43, 75, 5, 12], [57, 75, 5, 12]],
   Hamstrings: [[43, 77, 4, 11], [57, 77, 4, 11]], Calves: [[43, 90, 3.5, 7], [57, 90, 3.5, 7]], Abductors: [[38, 66, 3, 6], [62, 66, 3, 6]], Adductors: [[47, 70, 2.5, 7], [53, 70, 2.5, 7]], Cardio: [[46, 31, 3, 3]] }
 const MuscleAvatar = ({ m, media, size = 36 }) => { const c = canon(m), img = media?.[c]
-  return <span className="mav" style={{ width: size, height: size }}>{img ? <img src={img} alt="" /> : <svg viewBox="0 0 100 100"><g fill="#d4d4d8"><circle cx="50" cy="12" r="7" /><rect x="36" y="21" width="28" height="36" rx="9" /><ellipse cx="26" cy="38" rx="5" ry="15" /><ellipse cx="74" cy="38" rx="5" ry="15" /><rect x="38" y="58" width="10" height="38" rx="5" /><rect x="52" y="58" width="10" height="38" rx="5" /></g>
-    <g fill="#2563eb">{(c === 'Full Body' ? [[50, 50, 22, 40]] : REG[c] || []).map((r, i) => <ellipse key={i} cx={r[0]} cy={r[1]} rx={r[2]} ry={r[3]} />)}</g></svg>}</span> }
+  return img ? <span className="mav" style={{ width: size, height: size }}><img src={img} alt="" /></span> : <AnatomyThumb id={toId(c)} full={c === 'Full Body'} size={size} /> }
 const Trophy = () => <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#fbbf24" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M8 4h8v5a4 4 0 0 1-8 0V4zM8 6H5v2a3 3 0 0 0 3 3M16 6h3v2a3 3 0 0 1-3 3M12 13v4M9 20h6" /></svg>
 const AniBar = ({ p }) => { const [w, setW] = useState(0); useEffect(() => { const t = setTimeout(() => setW(p), 40); return () => clearTimeout(t) }, [p]); return <div className="bar"><i style={{ width: w + '%' }} /></div> }
 const readiness = (d) => d && d.sleep_hours != null && d.sleep_hours !== '' && d.energy_score && d.soreness_score ? Math.round(Math.min(1, n(d.sleep_hours) / 8) * 40 + n(d.energy_score) / 5 * 35 + (6 - n(d.soreness_score)) / 5 * 25) : null
@@ -581,14 +583,14 @@ function FeedCard({ w, media }) {
     {(w.exercises || []).length > 0 && <button className="ghostbtn" onClick={() => setO(!o)}>{o ? 'Hide muscle split' : 'Muscle split'}</button>}{o && <MuscleSplit exs={w.exercises} media={media} />}</section>
 }
 
-function Home({ data, go, start, goals, setGoals, saveDaily }) {
-  const td = today(), dd = data.daily?.[td] || {}, [sheet, setSheet] = useState(null), [f, setF] = useState({})
+function Home({ data, go, start, goals, setGoals, saveDaily, gapi }) {
+  const td = today(), dd = data.daily?.[td] || {}, [sheet, setSheet] = useState(null), [f, setF] = useState({}), [rng, setRng] = useState('week'), [selM, setSelM] = useState(null)
   const rd = dd.readiness_score ?? readiness(dd), target = n(data.profile?.step_target) || 10000, steps = n(dd.steps)
   const bws = Object.values(data.daily || {}).filter((r) => r.bodyweight_kg).sort((a, b) => a.date.localeCompare(b.date))
   const avg = (a, b) => { const l = bws.filter((r) => r.date > dayStr(a) && r.date <= dayStr(b)); return l.length ? l.reduce((x, r) => x + n(r.bodyweight_kg), 0) / l.length : null }
   const a1 = avg(7, 0), a0 = avg(14, 7), last = bws[bws.length - 1], trend = a1 != null && a0 != null ? Math.round((a1 - a0) * 10) / 10 : null
   const wk = data.workouts.filter((w) => w.workout_date >= weekStart(td)), cnt = { Strength: 0, 'Speed & Plyo': 0, 'Conditioning / Combat': 0, Recovery: 0 }
-  wk.forEach((w) => { if ((w.exercises || []).length) cnt.Strength++; if (w.conditioning?.sprints) cnt['Speed & Plyo']++; cnt['Conditioning / Combat'] += ['swim', 'run', 'boxing'].filter((k) => w.conditioning?.[k]).length; cnt.Recovery += (w.mobility ? 1 : 0) + (w.sauna ? 1 : 0) })
+  wk.forEach((w) => { if ((w.exercises || []).length) cnt.Strength++; if (w.conditioning?.sprints) cnt['Speed & Plyo']++; cnt['Conditioning / Combat'] += ['swim', 'run', 'boxing'].filter((k) => w.conditioning?.[k]).length; cnt.Recovery += (w.mobility ? 1 : 0) + (w.sauna ? 1 : 0) + (w.session_type === 'Recovery' ? 1 : 0) })
   const COL = { Strength: '#0A84FF', 'Speed & Plyo': '#a855f7', 'Conditioning / Combat': '#2dd4bf', Recovery: '#64748b' }, tot = Object.values(cnt).reduce((a, b) => a + b, 0)
   const mins = (a, b) => data.workouts.filter((w) => w.workout_date > dayStr(a) && w.workout_date <= dayStr(b)).reduce((x, w) => x + loadOf(w), 0), ld = pct(mins(28, 0), mins(56, 28)), ac = acwrAt(data.workouts, 0)
   const rc = dd.recovery_checks || {}, tgl = (k) => saveDaily({ recovery_checks: { ...rc, [k]: !rc[k] } })
@@ -603,13 +605,14 @@ function Home({ data, go, start, goals, setGoals, saveDaily }) {
     <section className="glass strip"><div className="row between"><span className="mut small">Weekly hybrid load</span><span className="row" style={{ gap: 8 }}>{ac !== null && <span className="pill" style={{ borderColor: zoneOf(ac).c, color: zoneOf(ac).c }}>ACWR {ac.toFixed(2)}</span>}{ld !== null && <Delta v={ld} />}</span></div>
       <div className="stack">{tot ? Object.entries(cnt).map(([k, v]) => v > 0 && <i key={k} style={{ flex: v, background: COL[k] }} />) : <i style={{ flex: 1, background: '#1f2128' }} />}</div>
       <div className="legend">{Object.entries(cnt).map(([k, v]) => <span key={k}><u style={{ background: COL[k] }} />{k} {v}</span>)}</div></section>
-    <div className="glass strip" role="button" onClick={() => setSheet('heat')}><span className="mut small">Muscle heatmap</span><b>Last 7 days</b></div>
+    <WeeklyBodyCard stats={muscleWeek(data, rng)} range={rng} onRange={setRng} onSelect={setSelM} />
+    <GoalsCard row={gapi.row} recs={data.recoveryTemplates || []} api={gapi} />
     <TodayHome data={data} go={go} start={start} goals={goals} setGoals={setGoals} />
     <p className="mut small" style={{ margin: '18px 0 8px' }}>Recovery</p>
     <div className="days">{['Mobility', 'Sauna', 'Hydration', 'Sleep target'].map((k) => <button key={k} className={'chip' + (rc[k] ? ' on' : '')} onClick={() => tgl(k)}>{k}</button>)}</div>
     <h2 style={{ margin: '18px 0 10px' }}>Recent workouts</h2>
     {data.workouts.length ? data.workouts.slice(0, 5).map((w) => <FeedCard key={w.id} w={w} media={data.muscleMedia} />) : <p className="mut">Your sessions will appear here.</p>}
-    {sheet === 'heat' && <Sheet title="Muscle heatmap" onClose={() => setSheet(null)}><Heatmap data={data} /></Sheet>}
+    {selM && <MuscleSheet id={selM} stats={muscleWeek(data, rng)} range={rng} onClose={() => setSelM(null)} />}
     {sheet === 'checkin' && <Sheet title="Daily check-in" onClose={() => setSheet(null)}><label className="f"><span>Sleep (hours)</span><input inputMode="decimal" value={f.sleep} onChange={(e) => setF({ ...f, sleep: e.target.value })} /></label>
       <p className="mut small">Energy (1 low, 5 high)</p><Seg opts={['1', '2', '3', '4', '5']} val={String(f.energy)} on={(v) => setF({ ...f, energy: +v })} />
       <p className="mut small">Soreness (1 none, 5 severe)</p><Seg opts={['1', '2', '3', '4', '5']} val={String(f.sore)} on={(v) => setF({ ...f, sore: +v })} />
@@ -717,17 +720,94 @@ function AcwrFull({ data }) {
       <p className="mut small">Load = duration x session RPE. Without an RPE it uses duration x 5, or volume/100 when there is no duration. Values read high until you have about 4 weeks of history.</p></section></>)
 }
 
-const FRONT = ['Chest', 'Shoulders (Front)', 'Shoulders (Side)', 'Biceps', 'Forearms', 'Abdominals', 'Quadriceps', 'Adductors', 'Abductors', 'Neck', 'Calves']
-const BACK = ['Shoulders (Rear)', 'Triceps', 'Lats', 'Upper Back', 'Lower Back', 'Traps', 'Glutes', 'Hamstrings', 'Calves']
+/* ---------- v4.1.1: anatomy ids, weekly body card, recovery protocols ---------- */
+const MID = { Chest: 'chest', 'Shoulders (Front)': 'front_delts', 'Shoulders (Side)': 'side_delts', 'Shoulders (Rear)': 'rear_delts', Biceps: 'biceps', Forearms: 'forearms', Abdominals: 'abs', Obliques: 'obliques', Quadriceps: 'quads', Adductors: 'adductors', Tibialis: 'tibialis',
+  Traps: 'traps', 'Upper Back': 'traps', Neck: 'traps', Lats: 'lats', 'Lower Back': 'lower_back', Triceps: 'triceps', Glutes: 'glutes', Abductors: 'glutes', Hamstrings: 'hamstrings', Calves: 'calves' }
+const toId = (m) => MID[canon(m)] || null
+const IDN = { chest: 'Chest', front_delts: 'Front delts', side_delts: 'Side delts', biceps: 'Biceps', forearms: 'Forearms', abs: 'Abs', obliques: 'Obliques', quads: 'Quads', adductors: 'Adductors', tibialis: 'Tibialis', traps: 'Traps', rear_delts: 'Rear delts', lats: 'Lats', lower_back: 'Lower back', triceps: 'Triceps', glutes: 'Glutes', hamstrings: 'Hamstrings', calves: 'Calves' }
+const muscleWeek = (data, range) => {
+  const lo = range === 'week' ? weekStart(today()) : dayStr(14), st = {}, get = (id) => (st[id] = st[id] || { id, direct: 0, indirect: 0, last: null, ex: {} })
+  data.workouts.forEach((w) => (w.exercises || []).forEach((e) => { const sets = e.sets.filter((s) => !s.warm && s.done !== false).length; if (!sets) return
+    const inWin = range === 'week' ? w.workout_date >= lo : w.workout_date > lo
+    ;[e.muscle, ...(e.secondary || [])].forEach((m, i) => { const id = toId(m); if (!id) return; const o = get(id); if (!o.last || w.workout_date > o.last) o.last = w.workout_date
+      if (inWin) { if (i === 0) { o.direct += sets; o.ex[e.name] = (o.ex[e.name] || 0) + sets } else o.indirect += sets } }) }))
+  Object.values(st).forEach((o) => { const v = o.direct + o.indirect * 0.5; o.level = v >= 12 ? 3 : v >= 6 ? 2 : v > 0 ? 1 : 0; o.top = Object.entries(o.ex).sort((a, b) => b[1] - a[1]).slice(0, 3) })
+  return st }
+function MuscleSheet({ id, stats, range, onClose }) {
+  const o = stats[id] || { direct: 0, indirect: 0, last: null, top: [], level: 0 }, days = o.last ? Math.floor((new Date(today() + 'T00:00') - new Date(o.last + 'T00:00')) / 864e5) : null
+  const rec = days === null ? 'Not trained yet' : days <= 1 ? 'Recovering' : days === 2 ? 'Mostly recovered' : 'Recovered'
+  return <Sheet title={IDN[id]} onClose={onClose}>
+    <div className="m3"><div><span>Direct sets</span><b>{o.direct}</b></div><div><span>Indirect sets</span><b>{o.indirect}</b></div><div><span>Load</span><b>{LEVEL_LABELS[o.level || 0]}</b></div></div>
+    <p className="num">Last trained: {o.last ? `${o.last} (${days === 0 ? 'today' : days + ' days ago'})` : 'not yet'}</p><p>Recovery: <b>{rec}</b></p>
+    <p className="mut small">Top exercises ({range === 'week' ? 'this week' : 'last 14 days'})</p>
+    {o.top.length ? o.top.map(([nm, c]) => <div className="row between pr-row" key={nm}><span>{nm}</span><span className="mut num">{c} sets</span></div>) : <p className="mut small">None logged.</p>}
+    <button className="btn wide" onClick={onClose}>Close</button></Sheet> }
 function Heatmap({ data }) {
-  const [sel, setSel] = useState(null), sets = {}, last = {}
-  data.workouts.forEach((w) => splitOf(w.exercises).forEach((x) => { if (w.workout_date > dayStr(7)) sets[x.m] = (sets[x.m] || 0) + x.sets; if (!last[x.m] || w.workout_date > last[x.m]) last[x.m] = w.workout_date }))
-  const fig = (list, dx) => <g transform={`translate(${dx} 0)`}><g fill="#1c1e24"><circle cx="50" cy="12" r="7" /><rect x="36" y="21" width="28" height="36" rx="9" /><ellipse cx="26" cy="38" rx="5" ry="15" /><ellipse cx="74" cy="38" rx="5" ry="15" /><rect x="38" y="58" width="10" height="38" rx="5" /><rect x="52" y="58" width="10" height="38" rx="5" /></g>
-    {list.map((m) => (REG[m] || []).map((r, i) => { const v = sets[m] || 0; return <ellipse key={m + i} cx={r[0]} cy={r[1]} rx={r[2]} ry={r[3]} fill={v ? '#0A84FF' : '#2a2d35'} fillOpacity={v ? 0.3 + 0.7 * Math.min(1, v / 10) : 1} stroke={sel === m ? '#fff' : 'transparent'} strokeWidth={sel === m ? 1 : 5} onClick={() => setSel(m)} /> }))}</g>
-  return (<><svg viewBox="0 0 210 100" className="heat">{fig(FRONT, 0)}{fig(BACK, 110)}</svg>
-    <div className="row between mut small"><span>Front</span><span>Back</span></div>
-    <div className="legend" style={{ margin: '10px 0' }}><span><u style={{ background: '#2a2d35' }} />0 sets</span><span><u style={{ background: 'rgba(10,132,255,.4)' }} />Low</span><span><u style={{ background: '#0A84FF' }} />10+ working sets</span></div>
-    {sel ? <section className="card"><h2>{sel}</h2><p className="num">{Math.round((sets[sel] || 0) * 10) / 10} working sets in the last 7 days</p><p className="mut small">Last trained: {last[sel] || 'not yet'}</p></section> : <p className="mut small">Tap a muscle for its 7-day sets and last trained date. Secondary muscles count half.</p>}</>)
+  const [rng, setRng] = useState('week'), [sel, setSel] = useState(null), ms = muscleWeek(data, rng)
+  return <><WeeklyBodyCard stats={ms} range={rng} onRange={setRng} onSelect={setSel} />{sel && <MuscleSheet id={sel} stats={ms} range={rng} onClose={() => setSel(null)} />}</> }
+
+const CAT = { swim: 'M3 16c2 0 2-2 4-2s2 2 4 2 2-2 4-2 2 2 4 2M3 20c2 0 2-2 4-2s2 2 4 2 2-2 4-2 2 2 4 2M15 6h.01', sauna: 'M12 3c1 3 4 4 4 8a4 4 0 0 1-8 0c0-2 1-3 2-4', stretch: 'M12 4h.01M6 20l4-7 4 7M4 11h16', cold: 'M12 3v18M4.5 7.5l15 9M19.5 7.5l-15 9',
+  hydration: 'M12 3s6 6 6 10a6 6 0 0 1-12 0c0-4 6-10 6-10z', mobility: 'M20 12a8 8 0 1 1-3-6.2M20 4v5h-5', breathing: 'M3 8h11a3 3 0 1 0-3-3M3 13h15a3 3 0 1 1-3 3M3 18h7', custom: 'M12 5v14M5 12h14' }
+const CATS = Object.keys(CAT)
+const CatIcon = ({ c }) => <svg className="cat" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#8e8e93" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d={CAT[c] || CAT.custom} /></svg>
+const SEED_REC = { id: '00000000-0000-4000-8000-000000000001', title: 'Swim + Sauna + Mobility', description: 'Low-intensity recovery circuit', est_duration: '60-75 min', items: [
+  { id: 'r1', title: 'Easy Swim', duration: '20–30 min', category: 'swim', note: '' }, { id: 'r2', title: 'Sauna', duration: '10–15 min (1–2 rounds)', category: 'sauna', note: '' },
+  { id: 'r3', title: 'Full-Body Stretching & Mobility', duration: '15 min', category: 'mobility', note: '' }, { id: 'r4', title: 'Water & Electrolytes', duration: '', category: 'hydration', note: '' }] }
+
+function GoalsCard({ row, recs, api }) {
+  const [sh, setSh] = useState(null), [txt, setTxt] = useState(''), [lg, setLg] = useState({ m: '30', r: 2, note: '' })
+  const items = row?.items || [], dn = items.filter((i) => i.done).length, all = items.length > 0 && dn === items.length
+  const add = () => { if (txt.trim()) { api.addStep(txt.trim()); setTxt('') } }
+  return (<section className="glass goals">
+    <div className="row between"><h2 style={{ margin: 0 }}>Today's Goals</h2>{items.length > 0 && <span className="pill">{dn}/{items.length} Completed</span>}</div>
+    {!items.length ? <button className="btn pri wide" style={{ marginTop: 12 }} onClick={() => setSh('pick')}>+ Add Recovery Protocol</button> : <>
+      <p className="mut small" style={{ margin: '6px 0' }}>{row.protocol_title}</p><AniBar p={dn / items.length * 100} />
+      {items.map((i) => <button key={i.id} className={'gitem' + (i.done ? ' done' : '')} onClick={() => api.toggle(i.id)}><span className={'gbox' + (i.done ? ' on' : '')}>{i.done ? '\u2713' : ''}</span><CatIcon c={i.category} />
+        <span className="grow"><b>{i.title}</b>{i.note && <small className="mut"><br />{i.note}</small>}</span>{i.duration && <em className="pill">{i.duration}</em>}</button>)}
+      <div className="row gap"><input placeholder="+ Add step for today" value={txt} onChange={(e) => setTxt(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && add()} /><button className="btn" disabled={!txt.trim()} onClick={add}>Add</button></div>
+      {all && <div className="complete"><span className="pill ok">Protocol Complete</span>{row.logged ? <span className="mut small">Session logged</span> : <button className="btn pri" onClick={() => setSh('log')}>Log Recovery Session</button>}</div>}
+      <button className="ghostbtn" onClick={() => setSh('pick')}>+ Add another protocol</button></>}
+    {sh === 'pick' && <Sheet title="Add recovery protocol" onClose={() => setSh(null)}>
+      {recs.map((t) => <button key={t.id} className="btn wide" style={{ marginBottom: 8 }} onClick={() => { api.addTemplate(t); setSh(null) }}>{t.title}</button>)}
+      {!recs.length && <p className="mut small">No saved protocols yet. Create one in Workout > Recovery Protocol.</p>}
+      <p className="mut small" style={{ marginTop: 12 }}>Or add a quick one-off goal</p>
+      <div className="row gap"><input placeholder="Goal" value={txt} onChange={(e) => setTxt(e.target.value)} /><button className="btn pri" disabled={!txt.trim()} onClick={() => { add(); setSh(null) }}>Add</button></div></Sheet>}
+    {sh === 'log' && <Sheet title="Log recovery session" onClose={() => setSh(null)}>
+      <label className="f"><span>Duration (minutes)</span><input inputMode="numeric" value={lg.m} onChange={(e) => setLg({ ...lg, m: e.target.value })} /></label>
+      <p className="mut small">Session RPE (optional, recovery is usually low)</p><div className="rpe">{[1, 2, 3, 4, 5].map((v) => <button key={v} className={'chip' + (lg.r === v ? ' on' : '')} onClick={() => setLg({ ...lg, r: lg.r === v ? 0 : v })}>{v}</button>)}</div>
+      <label className="f"><span>Note (optional)</span><input value={lg.note} onChange={(e) => setLg({ ...lg, note: e.target.value })} /></label>
+      <button className="btn pri wide" disabled={!n(lg.m)} onClick={() => { api.log(n(lg.m), lg.r, lg.note); setSh(null) }}>Save session</button></Sheet>}
+  </section>)
+}
+
+function RecoveryEditor({ t, setT, onSave, onClose }) {
+  const up = (id, p) => setT({ ...t, items: t.items.map((i) => (i.id === id ? { ...i, ...p } : i)) })
+  const mv = (i, d) => { const a = [...t.items], j = i + d; if (j < 0 || j >= a.length) return; a.splice(j, 0, a.splice(i, 1)[0]); setT({ ...t, items: a }) }
+  return <Sheet title="Recovery protocol" onClose={onClose}>
+    <label className="f"><span>Title</span><input value={t.title} onChange={(e) => setT({ ...t, title: e.target.value })} /></label>
+    <div className="grid"><label className="f"><span>Description</span><input value={t.description || ''} onChange={(e) => setT({ ...t, description: e.target.value })} /></label>
+      <label className="f"><span>Estimated duration</span><input value={t.est_duration || ''} onChange={(e) => setT({ ...t, est_duration: e.target.value })} /></label></div>
+    {t.items.map((i, k) => <div className="card" key={i.id}>
+      <input className="title" placeholder="Step title" value={i.title} onChange={(e) => up(i.id, { title: e.target.value })} />
+      <div className="row gap"><input placeholder="Duration, e.g. 20–30 min" value={i.duration || ''} onChange={(e) => up(i.id, { duration: e.target.value })} /><select style={{ width: 'auto' }} value={i.category || 'custom'} onChange={(e) => up(i.id, { category: e.target.value })}>{CATS.map((c) => <option key={c}>{c}</option>)}</select></div>
+      <input style={{ marginTop: 8 }} placeholder="Note (optional)" value={i.note || ''} onChange={(e) => up(i.id, { note: e.target.value })} />
+      <div className="row gap"><button className="ghostbtn" disabled={k === 0} onClick={() => mv(k, -1)}>Up</button><button className="ghostbtn" disabled={k === t.items.length - 1} onClick={() => mv(k, 1)}>Down</button>
+        <button className="ghostbtn" onClick={() => setT({ ...t, items: t.items.filter((x) => x.id !== i.id) })}>Remove</button></div></div>)}
+    <button className="btn wide" onClick={() => setT({ ...t, items: [...t.items, { id: uid(), title: '', duration: '', category: 'custom', note: '' }] })}>Add step</button>
+    <button className="btn pri wide" style={{ marginTop: 8 }} disabled={!t.title.trim()} onClick={onSave}>Save protocol</button></Sheet>
+}
+function RecoveryTemplates({ api }) {
+  const [ed, setEd] = useState(null), [del, setDel] = useState(null)
+  return (<>
+    <button className="btn pri wide" onClick={() => setEd({ id: uid(), title: '', description: '', est_duration: '', items: [] })}>New recovery protocol</button>
+    {!api.list.length && <p className="mut" style={{ marginTop: 14 }}>No recovery protocols yet.</p>}
+    {api.list.map((t) => <section className="card" key={t.id} style={{ marginTop: 14 }}>
+      <div className="row between"><h2>{t.title}</h2><span className="mut small">{t.est_duration}</span></div>{t.description && <p className="mut small">{t.description}</p>}
+      <ol className="rsteps">{t.items.map((i) => <li key={i.id}><CatIcon c={i.category} /><span className="grow">{i.title}</span>{i.duration && <em className="pill">{i.duration}</em>}</li>)}</ol>
+      <button className="btn pri wide" onClick={() => api.addToday(t)}>Add to Today's Goals</button>
+      <div className="row gap"><button className="btn grow" onClick={() => setEd(JSON.parse(JSON.stringify(t)))}>Edit</button><button className="btn grow" onClick={() => api.dup(t)}>Duplicate</button>
+        <button className="btn grow" onClick={() => (del === t.id ? (api.del(t.id), setDel(null)) : setDel(t.id))}>{del === t.id ? 'Confirm' : 'Delete'}</button></div></section>)}
+    {ed && <RecoveryEditor t={ed} setT={setEd} onClose={() => setEd(null)} onSave={() => { api.save(ed); setEd(null) }} />}</>)
 }
 
 export default function App() {
@@ -736,7 +816,9 @@ export default function App() {
   const [goals, setGoals] = useLocal('wos-goals', { date: '', on: null, checked: [] }), [name, setName] = useLocal('wos-name', '')
   const [edit, setEdit] = useState(null), [toast, setToast] = useState(null), [busy, setBusy] = useState(false), [edName, setEdName] = useState(false)
   const timer = useTimer(), rest = useRest()
-  useEffect(() => { load().then((r) => { setData({ templates: [], ...r.data }); setStatus(r.status) }) }, [])
+  useEffect(() => { load().then((r) => { let d = { templates: [], recoveryTemplates: [], dailyGoals: {}, ...r.data }
+    if (!d.recSeeded) { d = { ...d, recSeeded: true, recoveryTemplates: d.recoveryTemplates.length ? d.recoveryTemplates : [SEED_REC] }; saveLocal(d); if (d.recoveryTemplates[0] === SEED_REC) pushRecTemplate({ ...SEED_REC, sort_order: 0 }) }
+    setData(d); setStatus(r.status) }) }, [])
   if (!data) return <div className="boot">Loading</div>
 
   const say = (msg, kind = 'ok') => { setToast({ msg, kind }); setTimeout(() => setToast((t) => (t && t.msg === msg ? null : t)), kind === 'ok' ? 3500 : kind === 'medal' ? 5500 : 8000) }
@@ -777,6 +859,24 @@ export default function App() {
     let r = true; for (const w of full) { const x = await pushWorkout(w, {}); if (x !== true) r = x }
     sync(r, `Imported ${full.length} Garmin activit${full.length > 1 ? 'ies' : 'y'}.`)
   }
+  const soft = (r, m) => say(r === true ? m : m + ' Saved on this device only.')
+  const blankRow = (date) => ({ goal_date: date, protocol_title: '', items: [], tpl_ids: [], logged: false })
+  const mutGoals = async (fn) => { const date = today(), row = fn(data.dailyGoals?.[date] || blankRow(date)); commit({ ...data, dailyGoals: { ...data.dailyGoals, [date]: row } }); return pushGoals(row) }
+  const recApi = {
+    list: data.recoveryTemplates || [],
+    save: async (t) => { const l = data.recoveryTemplates || [], tpl = { ...t, title: t.title.trim() }; commit({ ...data, recoveryTemplates: l.some((x) => x.id === t.id) ? l.map((x) => (x.id === t.id ? tpl : x)) : [...l, tpl] }); soft(await pushRecTemplate({ ...tpl, sort_order: l.length }), 'Protocol saved.') },
+    del: async (id) => { commit({ ...data, recoveryTemplates: (data.recoveryTemplates || []).filter((x) => x.id !== id) }); soft(await deleteRecTemplate(id), 'Protocol deleted.') },
+    dup: (t) => recApi.save({ ...JSON.parse(JSON.stringify(t)), id: uid(), title: t.title + ' copy', items: t.items.map((i) => ({ ...i, id: uid() })) }),
+    addToday: async (t) => { const cur = data.dailyGoals?.[today()] || blankRow(today()); if (cur.tpl_ids.includes(t.id)) return say("Already in today's goals.", 'err')
+      const r = await mutGoals((c) => ({ ...c, logged: false, protocol_title: c.protocol_title ? c.protocol_title + ' + ' + t.title : t.title, tpl_ids: [...c.tpl_ids, t.id], items: [...c.items, ...t.items.map((i) => ({ ...i, id: uid(), done: false }))] }))
+      soft(r, `Added ${t.items.length} steps to Today's Goals.`) } }
+  const gApi = { row: data.dailyGoals?.[today()], addTemplate: recApi.addToday,
+    toggle: (id) => mutGoals((c) => ({ ...c, items: c.items.map((i) => (i.id === id ? { ...i, done: !i.done } : i)) })),
+    addStep: (title) => mutGoals((c) => ({ ...c, logged: false, items: [...c.items, { id: uid(), title, duration: '', category: 'custom', note: '', done: false }] })),
+    log: async (mins, rpe, note) => { const date = today(), row = { ...(data.dailyGoals?.[date] || blankRow(date)), logged: true }
+      const w = { id: uid(), workout_date: date, title: row.protocol_title || 'Recovery session', session_type: 'Recovery', duration_seconds: Math.round(mins * 60), rpe: rpe || null, session_load: rpe ? Math.round(mins * rpe) : null,
+        notes: [note, 'Completed: ' + row.items.filter((i) => i.done).map((i) => i.title).join(', ')].filter(Boolean).join('. '), exercises: [], conditioning: {}, mobility: null, sauna: null, pr_count: 0, medals: [], created_at: new Date().toISOString() }
+      commit({ ...data, workouts: [w, ...data.workouts], dailyGoals: { ...data.dailyGoals, [date]: row } }); pushGoals(row); soft(await pushWorkout(w, {}), 'Recovery session logged.') } }
   const saveSwap = async (tid, tx, name) => {
     const t = data.templates.find((x) => x.id === tid); if (!t) return say('Template not found.', 'err')
     const tpl = { ...t, exercises: t.exercises.map((e) => (e.id === tx ? { ...e, name } : e)) }
@@ -821,11 +921,11 @@ export default function App() {
       {tab === 'Today' && (session
         ? <Session s={session} setS={setSession} timer={timer} rest={rest} restLen={restLen} setRestLen={setRestLen} prev={prev} prs={data.prs} data={data} names={names} onFinish={finish} busy={busy} onSaveSwap={saveSwap} onMedal={(m) => say(`${m.type} | ${m.name} | +${Math.round(m.delta * 10) / 10} ${m.u}`, 'medal')}
             onDiscard={() => { setSession(null); timer.reset(); rest.stop(); say('Session discarded.') }} />
-        : <Home data={data} go={setTab} start={start} goals={goals} setGoals={setGoals} saveDaily={saveDaily} />)}
+        : <Home data={data} go={setTab} start={start} goals={goals} setGoals={setGoals} saveDaily={saveDaily} gapi={gApi} />)}
       {tab === 'Templates' && (edit
         ? <><h1>{data.templates.some((t) => t.id === edit.id) ? 'Edit template' : 'New template'}</h1><TemplateEditor t={edit} setT={setEdit} names={names} /><div style={{ height: 84 }} />
           <div className="dock"><button className="btn" onClick={() => setEdit(null)}>Cancel</button><button className="btn pri grow" onClick={() => saveTemplate(edit)}>Save template</button></div></>
-        : <Templates data={data} start={start} onEdit={(t) => setEdit(JSON.parse(JSON.stringify(t)))} onNew={(d) => setEdit(mkT(d))} onDup={dupTemplate} onDelete={delTemplate} onImport={importWorkouts} />)}
+        : <Templates data={data} start={start} onEdit={(t) => setEdit(JSON.parse(JSON.stringify(t)))} onNew={(d) => setEdit(mkT(d))} onDup={dupTemplate} onDelete={delTemplate} onImport={importWorkouts} rec={recApi} />)}
       {tab === 'Calendar' && <Calendar data={data} setData={setData} say={say} />}
       {tab === 'Stats' && <Stats data={data} />}
       {tab === 'Profile' && <Profile key={status} data={data} name={name} onSave={saveProfile} say={say} onImport={importWorkouts} onMedia={saveMedia} />}
@@ -879,6 +979,16 @@ nav button{flex:1;display:flex;flex-direction:column;align-items:center;gap:2px;
 .cell{aspect-ratio:1;border-radius:10px;border:1px solid var(--s2);background:var(--s1);color:var(--tx);font:inherit;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;padding:0}.cell.sel{border-color:var(--ac)}.cell.today{font-weight:700}
 .dots{display:flex;gap:3px;height:6px}.dot{width:6px;height:6px;border-radius:50%}.dot.on{background:var(--ac)}.dot.ring{border:1px solid var(--mut)}
 .delta{font-size:12px}.up{color:var(--ac)}.card .btn.wide{margin-top:10px}
+.m3d{position:relative;height:300px;margin:8px 0;touch-action:pan-y;user-select:none;-webkit-user-select:none}.m3d-gl{position:absolute;inset:0}.m3d-fb{position:absolute;inset:0}.m3d-fb .wbc-stage{margin:0}
+.afig{position:relative;width:100%;aspect-ratio:100/220;background:#000;isolation:isolate}.afig-img{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;mix-blend-mode:lighten;filter:grayscale(1) brightness(.92);pointer-events:none}.afig-svg{position:absolute;inset:0;width:100%;height:100%}
+.athumb{position:relative;display:inline-block;border-radius:12px;overflow:hidden;background:#000;flex:none;border:1px solid rgba(255,255,255,.1);margin-right:12px}.chip .athumb{margin:0 6px 0 0;vertical-align:middle;border-radius:8px}.fx .athumb,.msrow .athumb,.pr-row .athumb{margin-right:0}
+.wbc{margin-bottom:12px;padding:14px;overflow:hidden}.wbc-stage{perspective:1100px;touch-action:pan-y;height:300px;display:grid;place-items:center;overflow:hidden;position:relative;margin:8px 0;user-select:none;-webkit-user-select:none}
+.wbc-spin{transform-style:preserve-3d;width:136px;height:300px;position:relative;will-change:transform}.wbc-face{position:absolute;inset:0;backface-visibility:hidden;-webkit-backface-visibility:hidden}.wbc-face.back{transform:rotateY(180deg)}
+.wbc-rim{position:absolute;inset:0;pointer-events:none;background:linear-gradient(100deg,transparent 35%,rgba(255,255,255,.2) 50%,transparent 65%);background-size:300% 100%;mix-blend-mode:screen;opacity:0}
+.goals{margin-bottom:12px}.gitem{display:flex;align-items:center;gap:12px;width:100%;min-height:60px;background:transparent;border:0;border-top:1px solid rgba(255,255,255,.07);color:#fff;font:inherit;text-align:left;padding:8px 0}
+.gbox{width:36px;height:36px;border-radius:11px;border:2px solid #3a3d46;display:grid;place-items:center;flex:none;transition:all .2s;color:#fff;font-size:19px}.gbox.on{background:#10b981;border-color:#10b981;box-shadow:0 0 18px rgba(16,185,129,.55);animation:pop .3s ease-out}
+.gitem.done b{text-decoration:line-through;color:#8e8e93}.gitem.done .cat{opacity:.4}.complete{display:flex;align-items:center;justify-content:space-between;margin:12px 0 4px}.pill.ok{border-color:#10b981;color:#10b981}.cat{flex:none}
+.rsteps{list-style:none;padding:0;margin:8px 0 12px}.rsteps li{display:flex;align-items:center;gap:10px;padding:7px 0;border-top:1px solid rgba(255,255,255,.06)}
 .seg.tight{overflow-x:auto}.seg.tight button{flex:none;padding:0 12px;font-size:13px;white-space:nowrap}
 .ivbig{display:flex;flex-direction:column;align-items:center;padding:18px;border-radius:18px;margin:10px 0;transition:background .3s}.ivbig span{letter-spacing:.14em;font-size:13px;font-weight:600}.ivbig b{font-size:68px;line-height:1;font-variant-numeric:tabular-nums}
 .rpe{display:grid;grid-template-columns:repeat(5,1fr);gap:8px;margin:10px 0}.rpe .chip{min-height:48px;padding:0}.heat{width:100%;height:auto;max-height:340px}

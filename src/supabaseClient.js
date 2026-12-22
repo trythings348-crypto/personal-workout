@@ -9,7 +9,7 @@ const sb = isCloud ? createClient(url, key) : null
 
 const LS = 'workout-os-v1'
 const blank = () => ({
-  workouts: [], prs: {}, templates: [], notes: {}, daily: {}, muscleMedia: {}, bodyweight: 80, profile: { weight_kg: 80, height_cm: '', resting_hr: '', step_target: '', units: 'kg', bw_in_volume: true, name: '' },
+  workouts: [], prs: {}, templates: [], notes: {}, daily: {}, muscleMedia: {}, recoveryTemplates: [], dailyGoals: {}, recSeeded: false, bodyweight: 80, profile: { weight_kg: 80, height_cm: '', resting_hr: '', step_target: '', units: 'kg', bw_in_volume: true, name: '' },
   schedule: Array.from({ length: 7 }, (_, d) => ({ day_of_week: d, title: '', session_type: '', reminder_note: '' })),
 })
 const readLocal = () => { try { return { ...blank(), ...JSON.parse(localStorage.getItem(LS) || '{}') } } catch { return blank() } }
@@ -42,11 +42,15 @@ export async function load() {
     const notes = nq.error ? local.notes : Object.fromEntries(nq.data.map((r) => [r.exercise_name.toLowerCase(), r.note]))
     const pq = await sb.from('profile').select('*').eq('id', 'me').maybeSingle()
     const profile = pq.error || !pq.data ? local.profile : { ...local.profile, ...pq.data.payload }
+    const rq = await sb.from('recovery_templates').select('*').order('sort_order', { ascending: true })
+    const recoveryTemplates = rq.error || !rq.data.length ? local.recoveryTemplates : rq.data.map((r) => ({ id: r.id, title: r.title, description: r.description || '', est_duration: r.est_duration || '', items: r.items || [] }))
+    const gq = await sb.from('daily_goals').select('*').order('goal_date', { ascending: false }).limit(60)
+    const dailyGoals = gq.error ? local.dailyGoals : { ...local.dailyGoals, ...Object.fromEntries(gq.data.map((r) => [r.goal_date, { ...r }])) }
     const dq = await sb.from('daily_metrics').select('*').order('date', { ascending: false }).limit(120)
     const daily = dq.error ? local.daily : { ...local.daily, ...Object.fromEntries(dq.data.map((r) => [r.date, r])) }
     const mq = await sb.from('muscle_media').select('*')
     const muscleMedia = mq.error ? local.muscleMedia : { ...local.muscleMedia, ...Object.fromEntries(mq.data.map((r) => [r.muscle, r.image_url])) }
-    const data = { ...local, workouts, prs, schedule, templates, notes, profile, daily, muscleMedia, bodyweight: Number(profile.weight_kg) || local.bodyweight }
+    const data = { ...local, workouts, prs, schedule, templates, notes, profile, daily, muscleMedia, recoveryTemplates, dailyGoals, bodyweight: Number(profile.weight_kg) || local.bodyweight }
     saveLocal(data)
     return { data, status: 'cloud' }
   } catch { return { data: local, status: 'offline' } }
@@ -138,4 +142,21 @@ export async function pushMedia(muscle, dataUrl) {
     const { error } = await sb.from('muscle_media').upsert({ muscle, image_url: url, updated_at: new Date().toISOString() }, { onConflict: 'muscle' }); if (error) throw error
     return true
   } catch (e) { return e?.message || 'Upload failed' }
+}
+
+// v4.1.1: recovery protocols and per-day goal checklists. Each returns true or an error message (the app falls back to the device if the tables do not exist yet).
+export async function pushRecTemplate(t) {
+  if (!sb) return true
+  const { error } = await sb.from('recovery_templates').upsert({ id: t.id, title: t.title, description: t.description || '', est_duration: t.est_duration || '', items: t.items || [], sort_order: t.sort_order || 0, updated_at: new Date().toISOString() })
+  return error ? error.message : true
+}
+export async function deleteRecTemplate(id) {
+  if (!sb) return true
+  const { error } = await sb.from('recovery_templates').delete().eq('id', id)
+  return error ? error.message : true
+}
+export async function pushGoals(row) {
+  if (!sb) return true
+  const { error } = await sb.from('daily_goals').upsert({ goal_date: row.goal_date, protocol_title: row.protocol_title, items: row.items, tpl_ids: row.tpl_ids, logged: !!row.logged, updated_at: new Date().toISOString() }, { onConflict: 'goal_date' })
+  return error ? error.message : true
 }
