@@ -1,0 +1,1 @@
+Reference-based crops are included: body-front.png and body-back.png (400 x 880, matted to pure black). Replace them with your own crops of the same proportions if you like; zones are in src/components/AnatomyFigure.jsx (FRONT_Z / BACK_Z).
