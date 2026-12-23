@@ -1,5 +1,5 @@
 import WeeklyBodyCard from './components/WeeklyBodyCard.jsx'
-import { AnatomyThumb, LEVEL_LABELS } from './components/AnatomyFigure.jsx'
+import { AnatomyFigure, AnatomyThumb, LEVEL_LABELS } from './components/AnatomyFigure.jsx'
 import { useEffect, useRef, useState } from 'react'
 import { LineChart, Line, XAxis, YAxis, Tooltip, ResponsiveContainer, CartesianGrid, ReferenceLine } from 'recharts'
 import { isCloud, load, saveLocal, pushWorkout, pushSchedule, pushTemplate, deleteTemplate, pushNotes, pushProfile, pushDaily, pushMedia, cloudUrl, cloudKey, pushRecTemplate, deleteRecTemplate, pushGoals } from './supabaseClient'
@@ -118,111 +118,6 @@ function Blocks({ o, set, only }) {
     {o.sauna && <section className="card"><h2>Sauna</h2><Fields defs={SAU} v={o.sauna} set={(v) => set({ ...o, sauna: v })} /></section>}
     <p className="mut">Blocks</p>
     <div className="chips">{blocks.map((k) => <button key={k} className={'chip' + ((COND[k] ? k in (o.conditioning || {}) : !!o[k]) ? ' on' : '')} onClick={() => toggle(k)}>{COND[k]?.label || (k === 'mobility' ? 'Mobility' : 'Sauna')}</button>)}</div>
-  </>)
-}
-
-function TemplateEditor({ t, setT, names }) {
-  const upd = (id, p) => setT({ ...t, exercises: t.exercises.map((e) => (e.id === id ? { ...e, ...p } : e)) })
-  const fill = (e, field, v) => upd(e.id, { sets: e.sets.map((s) => ({ ...s, [field]: v })) })
-  const resize = (e, k) => upd(e.id, { sets: k < e.sets.length ? e.sets.slice(0, k) : [...e.sets, ...Array.from({ length: k - e.sets.length }, () => ({ ...e.sets[e.sets.length - 1], done: false }))] })
-  return (<>
-    <datalist id="names">{names.map((x) => <option key={x} value={x} />)}</datalist>
-    <section className="card">
-      <label className="f"><span>Template name</span><input value={t.name} placeholder="Upper" onChange={(e) => setT({ ...t, name: e.target.value })} /></label>
-      <label className="f"><span>Session type</span><select value={t.session_type} onChange={(e) => setT({ ...t, session_type: e.target.value })}>{TYPES.map((x) => <option key={x}>{x}</option>)}</select></label>
-    </section>
-    <section className="card"><p className="mut">Days (optional)</p><div className="chips">{DAYS.map((d, i) => <button key={d} className={'chip' + ((t.days || []).includes(i) ? ' on' : '')} onClick={() => setT({ ...t, days: (t.days || []).includes(i) ? t.days.filter((x) => x !== i) : [...(t.days || []), i] })}>{d.slice(0, 3)}</button>)}</div></section>
-    {domOf(t) === 'Gym' && t.exercises.map((e) => { const k = fk(e), l = fl(e); return (
-      <section key={e.id} className={'card' + (e.superset ? ' ss' : '')}>
-        <div className="row"><input className="title grow" list="names" placeholder="Exercise name" value={e.name} onChange={(x) => upd(e.id, { name: x.target.value })} />
-          <button className="x" aria-label="Remove" onClick={() => setT({ ...t, exercises: t.exercises.filter((x) => x.id !== e.id) })}>&times;</button></div>
-        <div className="row gap"><select value={e.muscle} onChange={(x) => upd(e.id, { muscle: x.target.value })}>{MUSCLES.map((m) => <option key={m}>{m}</option>)}</select>
-          <input className="ssin" placeholder="Superset label" value={e.superset} onChange={(x) => upd(e.id, { superset: x.target.value })} /></div>
-        <Seg opts={MODES} val={e.mode} on={(mode) => upd(e.id, { mode })} />
-        <div className="grid3">
-          <label className="f"><span>Sets</span><input inputMode="numeric" value={e.sets.length} onChange={(x) => { const v = Math.min(12, Math.max(1, n(x.target.value))); resize(e, v) }} /></label>
-          <label className="f"><span>Target {l.a}</span><input inputMode="decimal" value={e.sets[0][k.a] ?? ''} onChange={(x) => fill(e, k.a, x.target.value)} /></label>
-          <label className="f"><span>Target {l.b}</span><input inputMode="numeric" value={e.sets[0][k.b] ?? ''} onChange={(x) => fill(e, k.b, x.target.value)} /></label>
-        </div>
-      </section>) })}
-    {domOf(t) === 'Gym' && <><p className="mut">Add exercise</p>
-    <div className="chips">{MUSCLES.map((m) => <button key={m} className="chip" onClick={() => setT({ ...t, exercises: [...t.exercises, mkEx(m)] })}><AnatomyThumb id={toId(m)} size={22} />{m}</button>)}</div></>}
-    {domOf(t) !== 'Gym' && <Blocks o={t} set={setT} only={domOf(t) === 'Mobility' ? ['mobility', 'sauna'] : Object.keys(COND)} />}
-  </>)
-}
-
-function Session({ data, s, setS, timer, rest, restLen, setRestLen, prev, prs, names, onFinish, onDiscard, busy, onSaveSwap, onMedal }) {
-  const [sure, setSure] = useState(false), [nm, setNm] = useState(''), [review, setReview] = useState(false), [dur, setDur] = useState(''), [sw, setSw] = useState(null), [hi, setHi] = useState(null), [swn, setSwn] = useState(''), [pk, setPk] = useState(null)
-  const upd = (id, fn) => setS({ ...s, exercises: s.exercises.map((e) => (e.id === id ? fn(e) : e)) })
-  const row = (e, i, p) => upd(e.id, (x) => ({ ...x, sets: x.sets.map((r, j) => (j === i ? { ...r, ...p } : r)) }))
-  const add = (e, drop, warm) => upd(e.id, (x) => { const l = x.sets[x.sets.length - 1] || {}; return { ...x, sets: [...x.sets, { ...blankSet(), weight: l.weight ?? '', reps: l.reps ?? '', sec: l.sec ?? '', dist: l.dist ?? '', height: l.height ?? '', drop, warm: !!warm }] } })
-  const doneN = s.exercises.reduce((a, e) => a + e.sets.filter((x) => x.done).length, 0)
-  const wd = (e) => e.sets.filter((x) => x.done && !x.warm)
-  const vol = s.exercises.reduce((a, e) => a + wd(e).reduce((b, x) => b + setVol(e, x, eff(data)), 0), 0)
-  const setsDone = s.exercises.reduce((a, e) => a + wd(e).length, 0), exDone = s.exercises.filter((e) => e.done).length
-  const medals = s.exercises.flatMap((e) => detect(data, e, eff(data))), seen = useRef(null), mk = medals.map((m) => m.name + m.type).join('|')
-  useEffect(() => { const ks = medals.map((m) => m.name + m.type); if (seen.current === null) { seen.current = new Set(ks); return }
-    medals.forEach((m, i) => { if (!seen.current.has(ks[i])) { seen.current.add(ks[i]); onMedal(m) } }) }, [mk])
-  const alts = (e) => [...new Set([...data.workouts.flatMap((w) => w.exercises || []), ...data.templates.flatMap((t) => t.exercises)].filter((x) => x.muscle === e.muscle).map((x) => x.name))].filter((x) => x && key(x) !== key(e.name)).slice(0, 8)
-  const swap = (e, name) => upd(e.id, (x) => ({ ...x, name, swapped: true, note: data.notes?.[key(name)] ?? '' }))
-  if (review) return <Review s={s} setS={setS} data={data} medals={medals} prevMedals={data.workouts[0]?.medals?.length || 0} dur={dur} setDur={setDur} onSave={() => onFinish(parseDur(dur))} onBack={() => setReview(false)} busy={busy} />
-  return (<>
-    <datalist id="names">{names.map((x) => <option key={x} value={x} />)}</datalist>
-    <div className="sbar">
-      <div><Ring value={rest.left > 0 ? rest.left : timer.elapsed % 60} max={rest.left > 0 ? n(restLen) : 60} label={clock(timer.elapsed)} sub={rest.left > 0 ? 'rest ' + rest.left + 's' : 'elapsed'} /><button className="ghostbtn" onClick={timer.running ? timer.pause : timer.start}>{timer.running ? 'Pause' : 'Resume'}</button></div>
-      <div className="rest">{rest.left > 0
-        ? <><b>Rest {clock(rest.left)}</b><button className="ghostbtn" onClick={() => rest.add(15)}>+15s</button><button className="ghostbtn" onClick={rest.stop}>Skip</button></>
-        : <button className="ghostbtn" onClick={() => rest.start(n(restLen))}>Start rest</button>}</div>
-      <div className="tele"><div><b>{Math.round(vol).toLocaleString()}</b><span>Volume kg</span></div><div><b>{setsDone}</b><span>Sets</span></div><div><b>{exDone}/{s.exercises.length}</b><span>Exercises</span></div><div className={medals.length ? 'gold' : ''}><b>{medals.length}</b><span>Medals</span></div></div>
-    </div>
-    <h1>{s.title}</h1>
-    <p className="mut small">Rest length (seconds)</p>
-    <Seg opts={['60', '90', '120', '180']} val={restLen} on={setRestLen} />
-    {s.exercises.map((e) => { const k = fk(e), l = fl(e), pv = prev(e.name); let wn = 0, wi = 0; const wc = e.sets.filter((r) => r.warm).length
-      return (
-      <section key={e.id} className={'card' + (e.superset ? ' ss' : '') + (e.done ? ' fin' : '')}>
-        <div className="row between"><MuscleAvatar m={e.muscle} media={data.muscleMedia} /><div className="grow"><h2 style={{ margin: 0 }}>{e.name || 'Unnamed exercise'}</h2><span className="mut small">{canon(e.muscle)}{(e.secondary || []).length ? ' + ' + e.secondary.length : ''}{e.superset ? ' | Superset ' + e.superset : ''}</span></div>
-          <button className={'vbtn' + (e.done ? ' on' : '')} aria-label="Exercise completed" onClick={() => upd(e.id, (x) => ({ ...x, done: !x.done }))}>V</button></div>
-        <Seg opts={MODES} val={e.mode} on={(mode) => upd(e.id, (x) => ({ ...x, mode }))} />
-        <input className="cnote" placeholder="Coach note (form cues, grip, setup)" value={e.note || ''} onChange={(x) => upd(e.id, (y) => ({ ...y, note: x.target.value }))} />
-        {pv && <p className="prev">Last ({pv.date}): {pv.sets.filter((x) => !x.warm).map((x) => setTxt(e, x)).join(' / ')}</p>}
-        {e.sets.map((r, i) => { const src = i > 0 ? e.sets[i - 1] : pv?.sets.filter((x) => !x.warm)[0]; const lab = r.warm ? (wc > 1 ? 'W' + (++wi) : 'W') : (++wn) + (r.drop ? 'D' : ''); return (
-          <div key={i} className="sblock">
-            <div className="srow">
-              <button className={'chk' + (r.done ? ' on' : '')} aria-label="Complete set" onClick={() => { row(e, i, { done: !r.done }); if (!r.done) rest.start(n(restLen)) }}>{r.done ? '\u2713' : lab}</button>
-              <input inputMode="decimal" placeholder={l.a} value={r[k.a] ?? ''} onChange={(x) => row(e, i, { [k.a]: x.target.value })} />
-              <input inputMode="numeric" placeholder={l.b} value={r[k.b] ?? ''} onChange={(x) => row(e, i, { [k.b]: x.target.value })} />
-            </div>
-            <div className="sact">
-              <button className={'tg' + (r.warm ? ' on' : '')} onClick={() => row(e, i, { warm: !r.warm })}>{r.warm ? 'Warm-up' : 'Working'}</button>
-              <button className="tg" disabled={!src} onClick={() => row(e, i, { weight: src.weight ?? '', reps: src.reps ?? '', sec: src.sec ?? '', dist: src.dist ?? '', height: src.height ?? '' })}>Duplicate last</button>
-              <button className="tg" onClick={() => upd(e.id, (x) => ({ ...x, sets: x.sets.filter((_, j) => j !== i) }))}>Delete</button>
-            </div></div>) })}
-        <div className="row gap wrap"><button className="ghostbtn" onClick={() => add(e, false, false)}>Add set</button><button className="ghostbtn" onClick={() => add(e, false, true)}>Add warm-up</button><button className="ghostbtn" onClick={() => add(e, true, false)}>Add drop set</button></div>
-        <div className="row gap wrap"><button className="ghostbtn" onClick={() => setHi(hi === e.id ? null : e.id)}>History</button><button className="ghostbtn" onClick={() => setSw(sw === e.id ? null : e.id)}>Swap</button>
-          <button className="ghostbtn" onClick={() => setPk(e.id)}>Muscles</button>
-          <button className="ghostbtn" onClick={() => setS({ ...s, exercises: s.exercises.filter((x) => x.id !== e.id) })}>Remove</button></div>
-        {hi === e.id && <ExerciseHistory data={data} name={e.name} />}
-        {sw === e.id && <div className="swap"><p className="mut small">Replace with same-muscle alternative</p>
-          <div className="chips">{alts(e).map((a) => <button key={a} className="chip" onClick={() => swap(e, a)}>{a}</button>)}</div>
-          <div className="row gap"><input placeholder="Other exercise name" value={swn} onChange={(x) => setSwn(x.target.value)} /><button className="btn" disabled={!swn.trim()} onClick={() => { swap(e, swn.trim()); setSwn('') }}>Swap</button></div>
-          {e.swapped && s.tid && e.tx && <button className="btn wide" onClick={() => onSaveSwap(s.tid, e.tx, e.name)}>Save swap to template</button>}</div>}
-      </section>) })}
-    <div className="row gap"><input list="names" placeholder="Add exercise by name" value={nm} onChange={(x) => setNm(x.target.value)} />
-      <button className="btn" disabled={!nm.trim()} onClick={() => { setS({ ...s, exercises: [...s.exercises, { ...mkEx('Chest'), name: nm.trim() }] }); setNm('') }}>Add</button></div>
-    <p />
-    <div className="chips"><button className={'chip' + (s.iv ? ' on' : '')} onClick={() => setS({ ...s, iv: s.iv ? null : { work: 10, rest: 90, rounds: 10, acc: 0, start: null } })}>Interval timer</button></div>
-    {s.iv && <IntervalTimer s={s} setS={setS} />}
-    <Blocks o={s} set={(o) => setS(o)} />
-    {pk && s.exercises.find((x) => x.id === pk) && <MusclePicker ex={s.exercises.find((x) => x.id === pk)} media={data.muscleMedia} onChange={(q) => upd(pk, (x) => ({ ...x, ...q }))} onClose={() => setPk(null)} />}
-    <section className="card"><h2>Wrap up</h2>
-      <div className="grid"><label className="f"><span>Resting HR</span><input inputMode="numeric" value={s.resting_hr} onChange={(x) => setS({ ...s, resting_hr: x.target.value })} /></label>
-        <label className="f"><span>Session RPE (1-10)</span><input inputMode="decimal" value={s.rpe} onChange={(x) => setS({ ...s, rpe: x.target.value })} /></label></div>
-      <label className="f"><span>Notes</span><textarea rows="2" value={s.notes} onChange={(x) => setS({ ...s, notes: x.target.value })} /></label>
-      <p className="mut small">{doneN} sets checked off. Only checked sets are saved.</p></section>
-    <div style={{ height: 84 }} />
-    <div className="dock"><button className="btn" onClick={() => (sure ? onDiscard() : setSure(true))}>{sure ? 'Tap again to discard' : 'Discard'}</button>
-      <button className="btn pri grow" disabled={busy} onClick={() => { setDur(clock(timer.elapsed)); setReview(true) }}>{busy ? 'Saving' : 'Finish & Review'}</button></div>
   </>)
 }
 
@@ -810,13 +705,152 @@ function RecoveryTemplates({ api }) {
     {ed && <RecoveryEditor t={ed} setT={setEd} onClose={() => setEd(null)} onSave={() => { api.save(ed); setEd(null) }} />}</>)
 }
 
+/* ---------- v4.1.3: Hevy-style exercise cards (template builder + live logger) ---------- */
+const ICO = { timer: <><circle cx="12" cy="13" r="7" /><path d="M12 13V9M9 3h6" /></>, note: <path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8zM14 3v5h5M12 11v6M9 14h6" />, check: <path d="M5 12l5 5 9-10" />, chev: <path d="M6 9l6 6 6-6" />,
+  dots: <><circle cx="12" cy="5" r="1.6" fill="currentColor" /><circle cx="12" cy="12" r="1.6" fill="currentColor" /><circle cx="12" cy="19" r="1.6" fill="currentColor" /></>, clock: <><circle cx="12" cy="13" r="8" /><path d="M12 9v4l2 2M9 2h6" /></> }
+const Ico = ({ n: k, s = 20 }) => <svg width={s} height={s} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">{ICO[k]}</svg>
+const RESTS = [0, 30, 60, 90, 120, 180, 240, 300], RLBL = { 0: 'OFF', 30: '30s', 60: '60s', 90: '90s', 120: '2m', 180: '3m', 240: '4m', 300: '5m' }
+const fmtRest = (v) => (!n(v) ? 'OFF' : n(v) < 60 ? `${n(v)}s` : `${Math.floor(n(v) / 60)}m ${String(n(v) % 60).padStart(2, '0')}s`)
+const getWarmCount = () => { try { return localStorage.getItem('wos-warmcount') === '1' } catch (e) { return false } }
+const getDefRest = () => { try { return n(localStorage.getItem('wos-defrest')) } catch (e) { return 0 } }
+
+// Safe normalizer: old flat templates (sets: 3, reps: 10) and v4.1 set rows become { id, type, kg, reps } rows. Legacy fields (weight, warm, drop) stay in sync.
+const normSet = (s = {}) => { const type = s.type || (s.warm ? 'warmup' : s.drop ? 'drop' : 'normal'), kg = s.kg ?? s.weight ?? ''
+  return { ...blankSet(), ...s, id: s.id || uid(), type, kg, weight: kg, warm: type === 'warmup', drop: type === 'drop' } }
+const normEx = (e) => { let sets = e.sets
+  if (!Array.isArray(sets)) sets = Array.from({ length: Math.max(1, n(sets) || 3) }, () => ({ reps: e.reps ?? '', weight: e.kg ?? e.weight ?? '' }))
+  if (!sets.length) sets = [{}]
+  return { ...e, id: e.id || uid(), mode: e.mode || 'weight', muscle: e.muscle || 'Chest', superset: e.superset || '', restSeconds: e.restSeconds ?? 0, note: e.note || '', sets: sets.map((x) => normSet(x)) } }
+const normTpl = (t) => ({ ...t, exercises: (t.exercises || []).map(normEx) })
+const prevOf = (data, name) => { const k = key(name); if (!k) return null; const w = data.workouts.find((x) => (x.exercises || []).some((e) => key(e.name) === k)); return w ? { date: w.workout_date, sets: w.exercises.find((e) => key(e.name) === k).sets } : null }
+const prevFor = (pv, e, i) => { if (!pv) return null; const warm = e.sets[i].type === 'warmup', k = e.sets.slice(0, i).filter((x) => (x.type === 'warmup') === warm).length; return pv.sets.filter((x) => !!x.warm === warm)[k] || null }
+const prevTxt = (e, s) => (e.mode === 'weight' ? `${n(s.weight)}kg x ${n(s.reps)}` : txt0(e, s))
+const knownEx = (data) => { const m = new Map(); [...data.workouts.flatMap((w) => w.exercises || []), ...data.templates.flatMap((t) => t.exercises || [])].forEach((e) => { if (e.name && !m.has(key(e.name))) m.set(key(e.name), { name: e.name, muscle: e.muscle || 'Chest' }) }); return [...m.values()].sort((a, b) => a.name.localeCompare(b.name)) }
+
+function SettingsSheet({ onClose, restLen, setRestLen }) {
+  const [d, setD] = useState(getDefRest()), [wc, setWc] = useState(getWarmCount())
+  return <Sheet title="Settings" onClose={onClose}><p className="mut small">Default rest timer for new exercises</p>
+    <div className="chips">{RESTS.map((v) => <button key={v} className={'chip' + (d === v ? ' on' : '')} onClick={() => { setD(v); try { localStorage.setItem('wos-defrest', String(v)) } catch (e) { /* ignore */ } }}>{RLBL[v]}</button>)}</div>
+    {setRestLen && <><p className="mut small">Length of the manual rest timer (seconds)</p><Seg opts={['60', '90', '120', '180']} val={restLen} on={setRestLen} /></>}
+    <p className="mut small">Sets total in the workout bar</p><Seg opts={['Working only', 'Include warm-ups']} val={wc ? 'Include warm-ups' : 'Working only'} on={(v) => { setWc(v === 'Include warm-ups'); try { localStorage.setItem('wos-warmcount', v === 'Include warm-ups' ? '1' : '0') } catch (e) { /* ignore */ } }} />
+    <p className="mut small">Units: kilograms and metres.</p><button className="btn pri wide" onClick={onClose}>Done</button></Sheet>
+}
+function AddExerciseSheet({ title = 'Add exercise', data, onAdd, onClose }) {
+  const [q, setQ] = useState(''), [m, setM] = useState('Chest'), list = knownEx(data).filter((x) => x.name.toLowerCase().includes(q.toLowerCase())).slice(0, 12)
+  return <Sheet title={title} onClose={onClose}><input placeholder="Search or type a new exercise" value={q} onChange={(e) => setQ(e.target.value)} />
+    {list.map((x) => <button key={x.name} className="dk wide2" onClick={() => { onAdd(x.name, x.muscle); onClose() }}>{x.name}<span className="mut small"> {x.muscle}</span></button>)}
+    {q.trim() && !list.some((x) => key(x.name) === key(q)) && <><p className="mut small" style={{ marginTop: 12 }}>Muscle for the new exercise</p><select value={m} onChange={(e) => setM(e.target.value)}>{MUSCLES.map((x) => <option key={x}>{x}</option>)}</select>
+      <button className="addx" onClick={() => { onAdd(q.trim(), m); onClose() }}>Add {q.trim()}</button></>}</Sheet>
+}
+
+function ExerciseCard({ ex, live, data, onChange, onRemove, onMove, first, last, onSetDone, onSaveSwap, tid }) {
+  const [pop, setPop] = useState(null), [menu, setMenu] = useState(false), [sub, setSub] = useState(null), [noteOpen, setNoteOpen] = useState(!!ex.note), [cr, setCr] = useState('')
+  const k = fk(ex), l = fl(ex), pv = prevOf(data, ex.name); let wn = 0
+  const setRow = (i, p) => onChange({ ...ex, sets: ex.sets.map((r, j) => (j === i ? { ...r, ...p, ...('weight' in p ? { kg: p.weight } : {}) } : r)) })
+  const setType = (i, type) => { setRow(i, { type, warm: type === 'warmup', drop: type === 'drop' }); setPop(null) }
+  const rmSet = (i) => { onChange({ ...ex, sets: ex.sets.filter((_, j) => j !== i) }); setPop(null) }
+  const addSet = () => { const src = [...ex.sets].reverse().find((r) => r.type !== 'warmup') || ex.sets[ex.sets.length - 1] || {}; onChange({ ...ex, sets: [...ex.sets, normSet({ weight: src.weight ?? '', reps: src.reps ?? '', sec: src.sec ?? '', dist: src.dist ?? '', height: src.height ?? '' })] }) }
+  return (<section className={'xcard' + (ex.superset ? ' ssx' : '')}>
+    <div className="xh"><span className="xthumb"><MuscleAvatar m={ex.muscle} media={data.muscleMedia} size={44} /></span><b className="xname grow">{ex.name || 'Unnamed exercise'}</b>
+      {live && <button className={'vmini' + (ex.done ? ' on' : '')} aria-label="Exercise completed" onClick={() => onChange({ ...ex, done: !ex.done })}>V</button>}
+      <button className="dots" aria-label="Exercise menu" onClick={() => setMenu(true)}><Ico n="dots" /></button>
+      {menu && <><div className="popbg" onClick={() => setMenu(false)} /><div className="pop right">
+        {[['Replace Exercise', 'replace'], ['Muscles', 'muscles'], ['Exercise type', 'type'], ['Superset label', 'superset'], ['History', 'history']].map(([t, s]) => <button key={s} onClick={() => { setMenu(false); setSub(s) }}>{t}</button>)}
+        {live && ex.swapped && tid && ex.tx && <button onClick={() => { setMenu(false); onSaveSwap(tid, ex.tx, ex.name) }}>Save swap to template</button>}
+        <button disabled={first} onClick={() => { setMenu(false); onMove(-1) }}>Move Up</button><button disabled={last} onClick={() => { setMenu(false); onMove(1) }}>Move Down</button>
+        <button className="red" onClick={() => { setMenu(false); onRemove() }}>Remove Exercise</button></div></>}</div>
+    {ex.superset && <p className="mut small" style={{ margin: '4px 0 0' }}>Superset {ex.superset}</p>}
+    <div className="pills"><button className="pill2b" onClick={() => setSub('rest')}><Ico n="timer" />Rest: {fmtRest(ex.restSeconds)}</button><button className={'pill2b' + (ex.note ? ' on' : '')} onClick={() => setNoteOpen(!noteOpen)}><Ico n="note" />Note</button></div>
+    {noteOpen && <input className="cnote" placeholder="Form cues, setup, execution notes" value={ex.note || ''} onChange={(e) => onChange({ ...ex, note: e.target.value })} />}
+    <div className={'srow2 hdr' + (live ? ' live' : '')}><span>SET</span><span>PREVIOUS</span><span>{l.a.toUpperCase()}</span><span>{l.b.toUpperCase()}</span>{live && <span><Ico n="check" s={18} /></span>}</div>
+    {ex.sets.map((r, i) => { const lab = r.type === 'warmup' ? 'W' : r.type === 'drop' ? 'D' : r.type === 'failure' ? 'F' : String(++wn), p = prevFor(pv, ex, i); let x0 = 0
+      return (<div key={r.id} className={'srow2' + (live ? ' live' : '') + (r.done ? ' done' : '')} onTouchStart={(e) => { x0 = e.touches[0].clientX }} onTouchEnd={(e) => { if (e.changedTouches[0].clientX - x0 < -80) rmSet(i) }}>
+        <button className={'badge2 ' + r.type} onClick={() => setPop(pop === i ? null : i)}>{lab}</button>
+        <span className="prevc">{p ? prevTxt(ex, p) : '\u2014'}</span>
+        <input className="pill2" inputMode="decimal" value={r[k.a] ?? ''} onChange={(e) => setRow(i, { [k.a]: e.target.value })} />
+        <input className="pill2" inputMode="numeric" value={r[k.b] ?? ''} onChange={(e) => setRow(i, { [k.b]: e.target.value })} />
+        {live && <button className={'ck2' + (r.done ? ' on' : '')} aria-label="Complete set" onClick={() => { const d = !r.done; setRow(i, { done: d }); if (onSetDone) onSetDone(ex, d) }}><Ico n="check" s={22} /></button>}
+        {pop === i && <><div className="popbg" onClick={() => setPop(null)} /><div className="pop">
+          <button onClick={() => setType(i, 'warmup')}><b style={{ color: '#F5A623' }}>W</b>Warm-up</button><button onClick={() => setType(i, 'normal')}><b>1</b>Working set</button>
+          <button onClick={() => setType(i, 'drop')}><b style={{ color: '#8b5cf6' }}>D</b>Drop set</button><button onClick={() => setType(i, 'failure')}><b style={{ color: '#EF4444' }}>F</b>Failure set</button>
+          <button className="red" onClick={() => rmSet(i)}>Remove Set</button></div></>}</div>) })}
+    <button className="addset" onClick={addSet}>+ Add Set</button>
+    {sub === 'rest' && <Sheet title="Rest timer" onClose={() => setSub(null)}><div className="chips">{RESTS.map((v) => <button key={v} className={'chip' + (n(ex.restSeconds) === v ? ' on' : '')} onClick={() => { onChange({ ...ex, restSeconds: v }); setSub(null) }}>{RLBL[v]}</button>)}</div>
+      <div className="row gap"><input inputMode="numeric" placeholder="Custom (seconds)" value={cr} onChange={(e) => setCr(e.target.value)} /><button className="btn pri" disabled={!n(cr)} onClick={() => { onChange({ ...ex, restSeconds: Math.round(n(cr)) }); setCr(''); setSub(null) }}>Set</button></div></Sheet>}
+    {sub === 'replace' && <AddExerciseSheet title="Replace exercise" data={data} onAdd={(name, muscle) => onChange({ ...ex, name, muscle, swapped: true, note: ex.note || data.notes?.[key(name)] || '' })} onClose={() => setSub(null)} />}
+    {sub === 'muscles' && <MusclePicker ex={ex} media={data.muscleMedia} onChange={(q) => onChange({ ...ex, ...q })} onClose={() => setSub(null)} />}
+    {sub === 'type' && <Sheet title="Exercise type" onClose={() => setSub(null)}><Seg opts={MODES} val={ex.mode} on={(mode) => onChange({ ...ex, mode })} /><button className="btn pri wide" onClick={() => setSub(null)}>Done</button></Sheet>}
+    {sub === 'superset' && <Sheet title="Superset label" onClose={() => setSub(null)}><input placeholder="e.g. A" value={ex.superset || ''} onChange={(e) => onChange({ ...ex, superset: e.target.value })} /><p className="mut small">Exercises with the same label are grouped as a superset.</p><button className="btn pri wide" onClick={() => setSub(null)}>Done</button></Sheet>}
+    {sub === 'history' && <Sheet title={(ex.name || 'Exercise') + ' history'} onClose={() => setSub(null)}><ExerciseHistory data={data} name={ex.name} /></Sheet>}
+  </section>)
+}
+
+function TemplateEditor({ t, setT, data, isNew, onDelete, onClose }) {
+  const [add, setAdd] = useState(false), [cfg, setCfg] = useState(false), [sure, setSure] = useState(false), gym = domOf(t) === 'Gym'
+  const mv = (i, d) => { const a = [...t.exercises], j = i + d; if (j < 0 || j >= a.length) return; a.splice(j, 0, a.splice(i, 1)[0]); setT({ ...t, exercises: a }) }
+  return (<>
+    <section className="card">
+      <label className="f"><span>Template name</span><input value={t.name} placeholder="Upper" onChange={(e) => setT({ ...t, name: e.target.value })} /></label>
+      <label className="f"><span>Session type</span><select value={t.session_type} onChange={(e) => setT({ ...t, session_type: e.target.value })}>{TYPES.map((x) => <option key={x}>{x}</option>)}</select></label>
+      <p className="mut small">Days (optional)</p><div className="chips" style={{ marginBottom: 0 }}>{DAYS.map((d, i) => <button key={d} className={'chip' + ((t.days || []).includes(i) ? ' on' : '')} onClick={() => setT({ ...t, days: (t.days || []).includes(i) ? t.days.filter((x) => x !== i) : [...(t.days || []), i] })}>{d.slice(0, 3)}</button>)}</div>
+    </section>
+    {gym && t.exercises.map((e, i) => <ExerciseCard key={e.id} ex={e} data={data} first={i === 0} last={i === t.exercises.length - 1} onChange={(x) => setT({ ...t, exercises: t.exercises.map((y) => (y.id === e.id ? x : y)) })} onMove={(d) => mv(i, d)} onRemove={() => setT({ ...t, exercises: t.exercises.filter((y) => y.id !== e.id) })} />)}
+    {gym && <button className="addx" onClick={() => setAdd(true)}>+ Add Exercise</button>}
+    {!gym && <Blocks o={t} set={setT} only={domOf(t) === 'Mobility' ? ['mobility', 'sauna'] : Object.keys(COND)} />}
+    <div className="row2"><button className="dk" onClick={() => setCfg(true)}>Settings</button>
+      {isNew ? <button className="dk red" onClick={onClose}>Discard Changes</button> : <button className="dk red" onClick={() => (sure ? onDelete() : setSure(true))}>{sure ? 'Tap again to delete' : 'Delete Template'}</button>}</div>
+    {!isNew && <button className="dk red wide2" onClick={onClose}>Discard Changes</button>}
+    {add && <AddExerciseSheet data={data} onAdd={(name, muscle) => setT({ ...t, exercises: [...t.exercises, normEx({ id: uid(), name, muscle, restSeconds: getDefRest(), sets: [{}] })] })} onClose={() => setAdd(false)} />}
+    {cfg && <SettingsSheet onClose={() => setCfg(false)} />}
+  </>)
+}
+
+function Session({ data, s, setS, timer, rest, restLen, setRestLen, onFinish, onDiscard, busy, onSaveSwap, onMedal, onCollapse }) {
+  const [sure, setSure] = useState(false), [review, setReview] = useState(false), [dur, setDur] = useState(''), [add, setAdd] = useState(false), [cfg, setCfg] = useState(false), [rs, setRs] = useState(false)
+  const upd = (id, x) => setS({ ...s, exercises: s.exercises.map((e) => (e.id === id ? x : e)) })
+  const mv = (i, d) => { const a = [...s.exercises], j = i + d; if (j < 0 || j >= a.length) return; a.splice(j, 0, a.splice(i, 1)[0]); setS({ ...s, exercises: a }) }
+  const wd = (e) => e.sets.filter((x) => x.done && !x.warm)
+  const vol = s.exercises.reduce((a, e) => a + wd(e).reduce((b, x) => b + setVol(e, x, eff(data)), 0), 0), setsDone = s.exercises.reduce((a, e) => a + (getWarmCount() ? e.sets.filter((x) => x.done).length : wd(e).length), 0)
+  const medals = s.exercises.flatMap((e) => detect(data, e, eff(data))), seen = useRef(null), mk = medals.map((m) => m.name + m.type).join('|')
+  useEffect(() => { const ks = medals.map((m) => m.name + m.type); if (seen.current === null) { seen.current = new Set(ks); return }
+    medals.forEach((m, i) => { if (!seen.current.has(ks[i])) { seen.current.add(ks[i]); onMedal(m) } }) }, [mk])
+  const lit = {}; s.exercises.forEach((e) => { if (wd(e).length) [e.muscle, ...(e.secondary || [])].forEach((m) => { const id = toId(m); if (id) lit[id] = 2 }) })
+  if (review) return <Review s={s} setS={setS} data={data} medals={medals} prevMedals={data.workouts[0]?.medals?.length || 0} dur={dur} setDur={setDur} onSave={() => onFinish(parseDur(dur))} onBack={() => setReview(false)} busy={busy} />
+  return (<>
+    <div className="shead"><button className="rnd" aria-label="Collapse workout" onClick={onCollapse}><Ico n="chev" s={24} /></button><b className="blue num" style={{ fontSize: 19, fontWeight: 500 }}>{clock(timer.elapsed)}</b><span className="grow" />
+      <button className="rnd" aria-label="Rest timer" onClick={() => setRs(true)}><Ico n="clock" s={24} />{rest.left > 0 && <small>{clock(rest.left)}</small>}</button>
+      <button className="finish" disabled={busy} onClick={() => { setDur(clock(timer.elapsed)); setReview(true) }}>Finish</button></div>
+    <div className="sstats"><div><span>Duration</span><b className="blue num">{clock(timer.elapsed)}</b></div><div><span>Volume</span><b className="num">{Math.round(vol).toLocaleString()} kg</b></div><div><span>Sets</span><b className="num">{setsDone}</b></div>
+      {medals.length > 0 && <div><span>Medals</span><b className="num" style={{ color: '#fbbf24' }}>{medals.length}</b></div>}
+      <div className="mini"><AnatomyFigure view="front" levels={lit} tint="#2F80ED" /><AnatomyFigure view="back" levels={lit} tint="#2F80ED" /></div></div>
+    <p className="mut small" style={{ margin: '0 0 12px' }}>{s.title}</p>
+    {s.exercises.map((e, i) => <ExerciseCard key={e.id} live ex={e} data={data} tid={s.tid} first={i === 0} last={i === s.exercises.length - 1} onChange={(x) => upd(e.id, x)} onMove={(d) => mv(i, d)} onRemove={() => setS({ ...s, exercises: s.exercises.filter((y) => y.id !== e.id) })}
+      onSetDone={(ex, d) => { if (d && n(ex.restSeconds) > 0) rest.start(n(ex.restSeconds)) }} onSaveSwap={onSaveSwap} />)}
+    <button className="addx" onClick={() => setAdd(true)}>+ Add Exercise</button>
+    <div className="chips"><button className={'chip' + (s.iv ? ' on' : '')} onClick={() => setS({ ...s, iv: s.iv ? null : { work: 10, rest: 90, rounds: 10, acc: 0, start: null } })}>Interval timer</button></div>
+    {s.iv && <IntervalTimer s={s} setS={setS} />}
+    <Blocks o={s} set={(o) => setS(o)} />
+    <section className="card"><h2>Wrap up</h2>
+      <div className="grid"><label className="f"><span>Resting HR</span><input inputMode="numeric" value={s.resting_hr} onChange={(x) => setS({ ...s, resting_hr: x.target.value })} /></label>
+        <label className="f"><span>Session RPE (1-10)</span><input inputMode="decimal" value={s.rpe} onChange={(x) => setS({ ...s, rpe: x.target.value })} /></label></div>
+      <label className="f"><span>Notes</span><textarea rows="2" value={s.notes} onChange={(x) => setS({ ...s, notes: x.target.value })} /></label><p className="mut small">Only checked sets are saved.</p></section>
+    <div className="row2"><button className="dk" onClick={() => setCfg(true)}>Settings</button><button className="dk red" onClick={() => (sure ? onDiscard() : setSure(true))}>{sure ? 'Tap again to discard' : 'Discard Workout'}</button></div>
+    {add && <AddExerciseSheet data={data} onAdd={(name, muscle) => setS({ ...s, exercises: [...s.exercises, normEx({ id: uid(), name, muscle, note: data.notes?.[key(name)] || '', restSeconds: getDefRest(), sets: [{}] })] })} onClose={() => setAdd(false)} />}
+    {cfg && <SettingsSheet restLen={restLen} setRestLen={setRestLen} onClose={() => setCfg(false)} />}
+    {rs && <Sheet title="Rest timer" onClose={() => setRs(false)}><div className="ivbig" style={{ background: rest.left > 0 ? '#2F80ED' : '#1C1C1E' }}><span>{rest.left > 0 ? 'RESTING' : 'READY'}</span><b>{rest.left > 0 ? clock(rest.left) : '--'}</b></div>
+      <div className="chips">{[30, 60, 90, 120, 180].map((v) => <button key={v} className="chip" onClick={() => rest.start(v)}>{RLBL[v]}</button>)}</div>
+      <div className="row gap"><button className="btn grow" onClick={() => rest.add(15)}>+15s</button><button className="btn grow" onClick={rest.stop}>Skip</button></div></Sheet>}
+  </>)
+}
+
 export default function App() {
   const [tab, setTab] = useState('Today'), [data, setData] = useState(null), [status, setStatus] = useState(isCloud ? 'offline' : 'local')
   const [session, setSession] = useLocal('wos-session', null), [restLen, setRestLen] = useLocal('wos-rest', '90')
   const [goals, setGoals] = useLocal('wos-goals', { date: '', on: null, checked: [] }), [name, setName] = useLocal('wos-name', '')
-  const [edit, setEdit] = useState(null), [toast, setToast] = useState(null), [busy, setBusy] = useState(false), [edName, setEdName] = useState(false)
+  const [edit, setEdit] = useState(null), [toast, setToast] = useState(null), [busy, setBusy] = useState(false), [edName, setEdName] = useState(false), [mini, setMini] = useState(false)
   const timer = useTimer(), rest = useRest()
-  useEffect(() => { load().then((r) => { let d = { templates: [], recoveryTemplates: [], dailyGoals: {}, ...r.data }
+  useEffect(() => { if (session && session.exercises.some((e) => !Array.isArray(e.sets) || e.sets.some((x) => !x.id || !x.type))) setSession({ ...session, exercises: session.exercises.map(normEx) }) }, [])
+  useEffect(() => { load().then((r) => { let d = { templates: [], recoveryTemplates: [], dailyGoals: {}, ...r.data }; d.templates = d.templates.map(normTpl)
     if (!d.recSeeded) { d = { ...d, recSeeded: true, recoveryTemplates: d.recoveryTemplates.length ? d.recoveryTemplates : [SEED_REC] }; saveLocal(d); if (d.recoveryTemplates[0] === SEED_REC) pushRecTemplate({ ...SEED_REC, sort_order: 0 }) }
     setData(d); setStatus(r.status) }) }, [])
   if (!data) return <div className="boot">Loading</div>
@@ -829,10 +863,11 @@ export default function App() {
 
   const start = (t) => {
     if (session) { say('Finish or discard the current session first.', 'err'); return setTab('Today') }
-    const exercises = (t?.exercises || []).map((e) => { const pv = prev(e.name); return { ...e, id: uid(), tx: e.id, done: false, note: data.notes?.[key(e.name)] ?? e.note ?? '', sets: e.sets.map((s, i) => { const p = pv?.sets.filter((x) => !x.warm)[i]; return { ...blankSet(), ...s, ...(p ? { weight: p.weight ?? '', reps: p.reps ?? '', sec: p.sec ?? '', dist: p.dist ?? '', height: p.height ?? '' } : {}), done: false } }) } })
+    const exercises = (t?.exercises || []).map((e0) => { const e = normEx(e0), pv = prev(e.name); return { ...e, id: uid(), tx: e0.id, done: false, note: e.note || data.notes?.[key(e.name)] || '', sets: e.sets.map((x) => { const p = pv?.sets.filter((y) => !y.warm)[e.sets.filter((y) => y.type !== 'warmup').indexOf(x)]
+      return normSet({ ...x, id: uid(), done: false, ...(p && x.type !== 'warmup' && x.kg === '' && x.reps === '' ? { weight: p.weight ?? '', reps: p.reps ?? '' } : {}) }) }) } })
     setSession({ tid: t?.id || null, title: t?.name || 'Quick session', session_type: t?.session_type || 'Strength', exercises, conditioning: JSON.parse(JSON.stringify(t?.conditioning || {})),
       mobility: t?.mobility ? { ...t.mobility } : null, sauna: t?.sauna ? { ...t.sauna } : null, notes: '', resting_hr: '', rpe: '' })
-    timer.reset(); timer.start(); setTab('Today')
+    timer.reset(); timer.start(); setMini(false); setTab('Today')
   }
   const saveTemplate = async (t) => {
     if (!t.name.trim()) return say('Give the template a name.', 'err')
@@ -918,14 +953,14 @@ export default function App() {
       <span className={'sdot ' + status} title={status === 'cloud' ? 'Synced' : status === 'offline' ? 'Offline' : 'Local only'} /></header>
     {edName && <div className="namebar"><input placeholder="Your name" value={name} onChange={(e) => setName(e.target.value)} /></div>}
     <main>
-      {tab === 'Today' && (session
-        ? <Session s={session} setS={setSession} timer={timer} rest={rest} restLen={restLen} setRestLen={setRestLen} prev={prev} prs={data.prs} data={data} names={names} onFinish={finish} busy={busy} onSaveSwap={saveSwap} onMedal={(m) => say(`${m.type} | ${m.name} | +${Math.round(m.delta * 10) / 10} ${m.u}`, 'medal')}
-            onDiscard={() => { setSession(null); timer.reset(); rest.stop(); say('Session discarded.') }} />
-        : <Home data={data} go={setTab} start={start} goals={goals} setGoals={setGoals} saveDaily={saveDaily} gapi={gApi} />)}
+      {tab === 'Today' && (session && !mini
+        ? <Session s={session} setS={setSession} timer={timer} rest={rest} restLen={restLen} setRestLen={setRestLen} prev={prev} prs={data.prs} data={data} names={names} onCollapse={() => setMini(true)} onFinish={finish} busy={busy} onSaveSwap={saveSwap} onMedal={(m) => say(`${m.type} | ${m.name} | +${Math.round(m.delta * 10) / 10} ${m.u}`, 'medal')}
+            onDiscard={() => { setSession(null); setMini(false); timer.reset(); rest.stop(); say('Session discarded.') }} />
+        : <>{session && <button className="addx" onClick={() => setMini(false)}>Resume workout {clock(timer.elapsed)}</button>}<Home data={data} go={setTab} start={start} goals={goals} setGoals={setGoals} saveDaily={saveDaily} gapi={gApi} /></>)}
       {tab === 'Templates' && (edit
-        ? <><h1>{data.templates.some((t) => t.id === edit.id) ? 'Edit template' : 'New template'}</h1><TemplateEditor t={edit} setT={setEdit} names={names} /><div style={{ height: 84 }} />
+        ? <><h1>{data.templates.some((t) => t.id === edit.id) ? 'Edit template' : 'New template'}</h1><TemplateEditor t={edit} setT={setEdit} data={data} isNew={!data.templates.some((x) => x.id === edit.id)} onDelete={() => { delTemplate(edit.id); setEdit(null) }} onClose={() => setEdit(null)} /><div style={{ height: 84 }} />
           <div className="dock"><button className="btn" onClick={() => setEdit(null)}>Cancel</button><button className="btn pri grow" onClick={() => saveTemplate(edit)}>Save template</button></div></>
-        : <Templates data={data} start={start} onEdit={(t) => setEdit(JSON.parse(JSON.stringify(t)))} onNew={(d) => setEdit(mkT(d))} onDup={dupTemplate} onDelete={delTemplate} onImport={importWorkouts} rec={recApi} />)}
+        : <Templates data={data} start={start} onEdit={(t) => setEdit(normTpl(JSON.parse(JSON.stringify(t))))} onNew={(d) => setEdit(mkT(d))} onDup={dupTemplate} onDelete={delTemplate} onImport={importWorkouts} rec={recApi} />)}
       {tab === 'Calendar' && <Calendar data={data} setData={setData} say={say} />}
       {tab === 'Stats' && <Stats data={data} />}
       {tab === 'Profile' && <Profile key={status} data={data} name={name} onSave={saveProfile} say={say} onImport={importWorkouts} onMedia={saveMedia} />}
@@ -979,6 +1014,24 @@ nav button{flex:1;display:flex;flex-direction:column;align-items:center;gap:2px;
 .cell{aspect-ratio:1;border-radius:10px;border:1px solid var(--s2);background:var(--s1);color:var(--tx);font:inherit;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;padding:0}.cell.sel{border-color:var(--ac)}.cell.today{font-weight:700}
 .dots{display:flex;gap:3px;height:6px}.dot{width:6px;height:6px;border-radius:50%}.dot.on{background:var(--ac)}.dot.ring{border:1px solid var(--mut)}
 .delta{font-size:12px}.up{color:var(--ac)}.card .btn.wide{margin-top:10px}
+:root{--bg:#000;--s1:#161618;--s2:#1C1C1E;--ln:#2A2A2D}.blue{color:#2F80ED}
+.shead{position:sticky;top:calc(env(safe-area-inset-top) + 60px);z-index:6;background:#000;display:flex;align-items:center;gap:10px;padding:8px 0}
+.rnd{min-width:48px;height:48px;border-radius:24px;background:#1C1C1E;border:0;color:#fff;display:flex;align-items:center;justify-content:center;gap:6px;padding:0 12px;font:inherit}.rnd small{color:#2F80ED;font-variant-numeric:tabular-nums;font-size:14px}
+.finish{height:44px;padding:0 24px;border-radius:22px;border:0;background:#2F80ED;color:#fff;font-weight:600;font-size:17px;font-family:inherit}.finish:disabled{opacity:.5}
+.sstats{display:flex;gap:18px;align-items:flex-end;border-top:1px solid #2A2A2D;border-bottom:1px solid #2A2A2D;padding:10px 0;margin-bottom:12px}.sstats span{display:block;font-size:12px;color:#8e8e93}.sstats b{font-size:19px;font-weight:500}.mini{display:flex;gap:2px;height:64px;margin-left:auto}.mini .afig{width:28px;height:auto}
+.xcard{margin-bottom:26px}.xcard.ssx{border-left:3px solid #8b5cf6;padding-left:10px}.xh{position:relative;display:flex;align-items:center;gap:8px}.xthumb .athumb{border-radius:50%;margin:0;border:0}.xthumb{margin-right:4px}.xname{color:#2F80ED;font-size:19px;font-weight:600;line-height:1.2}
+.dots,.vmini{width:40px;height:40px;border-radius:20px;border:0;background:transparent;color:#fff;display:grid;place-items:center;padding:0;flex:none}.vmini{border:1.5px solid #2A2A2D;color:#8e8e93;font-weight:600}.vmini.on{background:#2F80ED;border-color:#2F80ED;color:#fff}
+.pills{display:flex;gap:10px;margin:12px 0}.pill2b{display:flex;align-items:center;gap:8px;height:44px;padding:0 16px;border-radius:14px;border:0;background:#1C1C1E;color:#fff;font:inherit}.pill2b.on{color:#2F80ED}
+.srow2{display:grid;grid-template-columns:46px 1fr 74px 74px;gap:8px;align-items:center;margin:8px 0;position:relative;font-variant-numeric:tabular-nums}.srow2.live{grid-template-columns:46px 1fr 74px 74px 46px}
+.srow2.hdr{font-size:12px;letter-spacing:.04em;color:#8e8e93;text-align:center;margin:12px 0 4px}.srow2.hdr span:first-child{text-align:left}.srow2.hdr span:last-child{display:grid;place-items:center}
+.badge2{height:46px;border:0;border-radius:12px;background:#1C1C1E;color:#fff;font-weight:600;font-size:19px;font-family:inherit;padding:0}.badge2.warmup{color:#F5A623}.badge2.drop{color:#8b5cf6}.badge2.failure{color:#EF4444}
+.prevc{text-align:center;color:#8e8e93;font-size:15px}.pill2{height:46px;border-radius:12px;border:1px solid #2A2A2D;background:#000;color:#fff;text-align:center;font-size:19px;padding:0;min-height:46px;min-width:0;width:100%}.pill2:focus{border-color:#2F80ED}
+.ck2{height:46px;border-radius:12px;border:0;background:#1C1C1E;color:#8e8e93;display:grid;place-items:center;padding:0}.ck2.on{color:#30d158;background:rgba(48,209,88,.16)}.srow2.done{background:rgba(48,209,88,.07);border-radius:12px;box-shadow:0 0 0 4px rgba(48,209,88,.07)}
+.addset{width:100%;height:46px;border-radius:14px;border:0;background:#1C1C1E;color:#fff;font:inherit;margin-top:6px}
+.addx{width:100%;height:52px;border-radius:16px;border:0;background:#2F80ED;color:#fff;font-weight:600;font-size:18px;font-family:inherit;margin:8px 0}
+.row2{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin:14px 0}.dk{height:52px;border-radius:16px;border:0;background:#1C1C1E;color:#fff;font:inherit;font-size:17px}.dk.red,.pop .red{color:#EF4444}.dk.wide2{width:100%;margin-top:8px;display:block}
+.popbg{position:fixed;inset:0;z-index:40}.pop{position:absolute;left:0;top:50px;z-index:41;background:#1C1C1E;border:1px solid #2A2A2D;border-radius:14px;padding:6px;min-width:200px;box-shadow:0 12px 40px rgba(0,0,0,.7)}.pop.right{left:auto;right:0}
+.pop button{display:flex;align-items:center;gap:12px;width:100%;text-align:left;background:transparent;border:0;color:#fff;font:inherit;padding:10px 12px;border-radius:10px;min-height:44px}.pop button b{width:20px;text-align:center}.pop button:disabled{opacity:.3}
 .m3d{position:relative;height:300px;margin:8px 0;touch-action:pan-y;user-select:none;-webkit-user-select:none}.m3d-gl{position:absolute;inset:0}.m3d-fb{position:absolute;inset:0}.m3d-fb .wbc-stage{margin:0}
 .afig{position:relative;width:100%;aspect-ratio:100/220;background:#000;isolation:isolate}.afig-img{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;mix-blend-mode:lighten;filter:grayscale(1) brightness(.92);pointer-events:none}.afig-svg{position:absolute;inset:0;width:100%;height:100%}
 .athumb{position:relative;display:inline-block;border-radius:12px;overflow:hidden;background:#000;flex:none;border:1px solid rgba(255,255,255,.1);margin-right:12px}.chip .athumb{margin:0 6px 0 0;vertical-align:middle;border-radius:8px}.fx .athumb,.msrow .athumb,.pr-row .athumb{margin-right:0}
