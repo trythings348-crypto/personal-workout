@@ -1,7 +1,7 @@
 {
-  "name": "athlete-os",
+  "name": "workout-os",
   "private": true,
-  "version": "4.1.2",
+  "version": "5.0.1",
   "type": "module",
   "scripts": {
     "dev": "vite",

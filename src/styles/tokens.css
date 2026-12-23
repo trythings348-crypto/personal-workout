@@ -1,0 +1,48 @@
+/* Workout OS 5.0 design tokens. Change the look here, not in app.css. */
+:root {
+  color-scheme: dark;
+  /* Surfaces */
+  --bg-canvas: #000000;
+  --bg-card: #101216;
+  --bg-elevated: #171A21;
+  --bg-pressed: #222630;
+  --bg-glass: rgba(12, 14, 18, 0.82);
+  --glass-blur: blur(20px) saturate(160%);
+  /* Hairlines */
+  --border-subtle: rgba(255, 255, 255, 0.08);
+  --border-strong: rgba(255, 255, 255, 0.16);
+  --divider: rgba(255, 255, 255, 0.06);
+  --highlight-top: inset 0 1px 0 rgba(255, 255, 255, 0.05);
+  /* Text. Tertiary is below readable contrast on cards: use it for decoration and disabled states only. */
+  --text-primary: #F5F7FA;
+  --text-secondary: #8A93A2;
+  --text-tertiary: #525B6B;
+  /* Accents */
+  --accent-btn: #1565D8;
+  --accent-telemetry: #38BDF8;
+  --zone-optimal: #16E070;
+  --zone-moderate: #F5A623;
+  --zone-peak: #FF3B30;
+  --set-drop: #A78BFA;
+  /* Muscle load scale */
+  --load-0: #1C212B;
+  --load-1: #143B66;
+  --load-2: #1868C4;
+  --load-3: #38BDF8;
+  --ring-track: #1F242E;
+  /* Shape */
+  --r-card: 14px;
+  --r-inner: 10px;
+  --r-badge: 7px;
+  --r-pill: 9999px;
+  --gutter: 16px;
+  --tap: 44px;
+  /* Motion */
+  --spring: cubic-bezier(0.22, 1, 0.36, 1);
+  /* Safe areas and keyboard (--kb is set from visualViewport) */
+  --safe-t: env(safe-area-inset-top, 0px);
+  --safe-b: env(safe-area-inset-bottom, 0px);
+  --kb: 0px;
+  --floor: max(var(--kb), var(--safe-b));
+  --font: -apple-system, BlinkMacSystemFont, "SF Pro Display", "SF Pro Text", sans-serif;
+}
