@@ -1,47 +1,48 @@
 import { forwardRef, useEffect, useImperativeHandle, useRef, useState } from 'react'
-import { FRONT_Z, BACK_Z, LEVEL_COLORS } from './AnatomyFigure.jsx'
-import { buildBody, GW, GH } from './bodyGeometry.js'
+import { token } from '../lib/theme.js'
+import { asset } from '../lib/assets.js'
 
-const SRC = (v) => (typeof window !== 'undefined' && window.__ANATOMY && window.__ANATOMY[v]) || `/anatomy/body-${v}.png`
-const load = (src) => new Promise((res, rej) => { const i = new Image(); i.onload = () => res(i); i.onerror = rej; i.src = src })
-const sample = (img) => { const c = document.createElement('canvas'); c.width = GW; c.height = GH; const x = c.getContext('2d'); x.drawImage(img, 0, 0, GW, GH); return x.getImageData(0, 0, GW, GH).data }
+// Anatomical mesh derived from BodyParts3D, (c) The Database Center for Life Science, CC BY-SA 2.1 JP. See public/anatomy/LICENSE.md.
+// How strongly light lifts each load level, so dark levels stay visible and bright ones do not wash out
+const LEVEL_GAIN = [2.3, 2.1, 1.35, 1]
+const SRC = () => asset('body.bin')
+let cache = null // parsed once, shared by Home and Stats
+const loadBody = () => (cache = cache || (async () => {
+  const src = SRC(); let raw
+  if (src.startsWith('data:')) raw = Uint8Array.from(atob(src.split(',')[1]), (c) => c.charCodeAt(0)).buffer
+  else { const res = await fetch(src); if (!res.ok) throw new Error('model missing'); raw = await res.arrayBuffer() }
+  const m = new Uint8Array(raw, 0, 2)
+  if (m[0] === 0x1f && m[1] === 0x8b) raw = await new Response(new Blob([raw]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer()
+  const hl = new DataView(raw).getUint32(0, true), head = JSON.parse(new TextDecoder().decode(new Uint8Array(raw, 4, hl))); let at = 4 + hl
+  return head.parts.map(({ id, v, i }) => {
+    const d = new Int16Array(raw, at, v * 3), pos = new Float32Array(v * 3); at += Math.ceil(v * 6 / 4) * 4
+    for (let c = 0; c < 3; c++) { let acc = 0; for (let k = 0; k < v; k++) { acc = ((acc + d[c * v + k]) << 16) >> 16; pos[k * 3 + c] = acc * head.q + head.o } }
+    const e = new Int32Array(raw, at, i), idx = new Uint32Array(i); at += i * 4; for (let k = 0, acc = 0; k < i; k++) { acc += e[k]; idx[k] = acc }
+    return { id, pos, idx } })
+})().catch((e) => { cache = null; throw e }))
 const nearest = (yaw) => Math.round(yaw / 180) * 180
 
-function paintFace(ctx, Z, levels) {
-  ctx.globalAlpha = 1; ctx.fillStyle = '#000'; ctx.fillRect(0, 0, 400, 880)
-  Object.entries(Z).forEach(([id, shapes]) => { const lv = levels[id] || 0; if (!lv) return; const col = LEVEL_COLORS[lv]
-    shapes.forEach((s) => { ctx.save(); ctx.translate(s.cx * 4, s.cy * 4); ctx.rotate((s.r * Math.PI) / 180); ctx.shadowColor = col; ctx.shadowBlur = 40; ctx.globalAlpha = 0.65; ctx.fillStyle = col
-      ctx.beginPath(); ctx.ellipse(0, 0, s.rx * 4, s.ry * 4, 0, 0, Math.PI * 2); ctx.fill(); ctx.restore() }) })
-}
-
-// Real WebGL viewer: the figure is a closed 3D shell (see bodyGeometry.js) wrapped with the two photos, lit by key, fill and rim lights.
+// Real WebGL viewer: every muscle is its own mesh, lit by key, fill and rim lights.
 async function init(THREE, el, api, selRef) {
-  const [fi, bi] = await Promise.all([load(SRC('front')), load(SRC('back'))])
-  const body = buildBody(THREE, sample(fi), sample(bi))
+  const parts = await loadBody()
   const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true })
   renderer.setPixelRatio(Math.min(2, window.devicePixelRatio || 1)); const dom = renderer.domElement
   dom.style.cssText = 'width:100%;height:100%;display:block;touch-action:pan-y;outline:none'; el.appendChild(dom)
-  const scene = new THREE.Scene(), cam = new THREE.PerspectiveCamera(28, 1, 10, 4000), group = new THREE.Group(), ray = new THREE.Raycaster()
-  scene.add(new THREE.AmbientLight(0xffffff, 0.6))
-  const key = new THREE.DirectionalLight(0xffffff, 1.7); key.position.set(-240, 320, 440); const fill = new THREE.DirectionalLight(0xdbe7ff, 0.55); fill.position.set(280, -120, 320)
-  const rim = new THREE.DirectionalLight(0x5aa8ff, 1.2); rim.position.set(320, 120, -400); scene.add(key, fill, rim, group)
-  const mk = (geo, img, Z) => { const cv = document.createElement('canvas'); cv.width = 400; cv.height = 880
-    const glow = new THREE.CanvasTexture(cv); glow.colorSpace = THREE.SRGBColorSpace
-    const map = new THREE.Texture(img); map.colorSpace = THREE.SRGBColorSpace; map.anisotropy = 4; map.needsUpdate = true
-    const mat = new THREE.MeshStandardMaterial({ map, bumpMap: map, bumpScale: 2.2, roughness: 0.62, metalness: 0.12, emissive: 0xffffff, emissiveMap: glow, emissiveIntensity: 1 })
-    return { mesh: new THREE.Mesh(geo, mat), cv, glow, Z } }
-  const faces = [mk(body.front, fi, FRONT_Z), mk(body.back, bi, BACK_Z)]; faces.forEach((f) => group.add(f.mesh))
+  const scene = new THREE.Scene(), cam = new THREE.PerspectiveCamera(24, 1, 1, 200), group = new THREE.Group(), ray = new THREE.Raycaster()
+  scene.add(new THREE.HemisphereLight(0xffffff, 0x20242c, 1.1))
+  const key = new THREE.DirectionalLight(0xffffff, 3.1); key.position.set(-4, 6, 6); const fill = new THREE.DirectionalLight(0xdbe7ff, 0.6); fill.position.set(6, 0, 4)
+  const rim = new THREE.DirectionalLight(0x9cc8ff, 2.2); rim.position.set(4, 3, -6); scene.add(key, fill, rim, group)
+  const tone = (m, l) => m.color.set(token('--load-' + l)).multiplyScalar(LEVEL_GAIN[l])
+  const faces = parts.map((p) => { const geo = new THREE.BufferGeometry(); geo.setAttribute('position', new THREE.BufferAttribute(p.pos, 3)); geo.setIndex(new THREE.BufferAttribute(p.idx, 1)); geo.computeVertexNormals()
+    const mesh = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ roughness: 0.55, metalness: 0.1 })); tone(mesh.material, 0); group.add(mesh); return { id: p.id, mesh, muscle: p.id !== 'base' && p.id !== 'skin' } })
   let dirty = true, raf = 0, prev = performance.now(); const s = { yaw: 0, vel: 0, target: null, tilt: 0, drag: false, moved: false, x: 0, y: 0 }
-  api.current.paint = (levels) => { faces.forEach((f) => { paintFace(f.cv.getContext('2d'), f.Z, levels); f.glow.needsUpdate = true }); dirty = true }
+  api.current.paint = (levels) => { faces.forEach((f) => { if (f.muscle) tone(f.mesh.material, levels[f.id] || 0) }); dirty = true }
   api.current.go = (a) => { s.target = a === 0 ? Math.round(s.yaw / 360) * 360 : Math.round((s.yaw - 180) / 360) * 360 + 180; dirty = true }
-  api.current.flip = () => { s.target = nearest(s.yaw) + 180; dirty = true }
   const resize = () => { const w = el.clientWidth || 300, h = el.clientHeight || 300; renderer.setSize(w, h, false); cam.aspect = w / h
-    const t = Math.tan(THREE.MathUtils.degToRad(cam.fov / 2)); cam.position.set(0, 0, Math.max((GH / 2 + 14) / t, (GW / 2 + 40) / t / cam.aspect)); cam.updateProjectionMatrix(); dirty = true }
+    const t = Math.tan(THREE.MathUtils.degToRad(cam.fov / 2)); cam.position.set(0, 0, Math.max(8.6 / t, 4 / t / cam.aspect) + 1.5); cam.updateProjectionMatrix(); dirty = true }
   resize(); const ro = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(resize) : null; ro && ro.observe(el)
   const pick = (e) => { const r = dom.getBoundingClientRect(); group.updateMatrixWorld(true); ray.setFromCamera(new THREE.Vector2(((e.clientX - r.left) / r.width) * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1), cam)
-    const h = ray.intersectObjects(faces.map((f) => f.mesh))[0]; if (!h) return; const f = faces.find((q) => q.mesh === h.object), x = h.uv.x * 100, y = (1 - h.uv.y) * 220; let best = null, bd = 1.6
-    Object.entries(f.Z).forEach(([id, shapes]) => shapes.forEach((q) => { const a = (q.r * Math.PI) / 180, dx = x - q.cx, dy = y - q.cy, v = Math.hypot((dx * Math.cos(a) + dy * Math.sin(a)) / q.rx, (-dx * Math.sin(a) + dy * Math.cos(a)) / q.ry); if (v < bd) { bd = v; best = id } }))
-    if (best) selRef.current(best) }
+    const h = ray.intersectObjects(faces.map((f) => f.mesh))[0], f = h && faces.find((q) => q.mesh === h.object); if (f && f.muscle) selRef.current(f.id) }
   const down = (e) => { s.drag = true; s.moved = false; s.x = e.clientX; s.y = e.clientY; s.vel = 0; s.target = null }
   const move = (e) => { if (!s.drag) return; const dx = e.clientX - s.x, dy = e.clientY - s.y; if (!s.moved && Math.abs(dx) < 6) return
     if (!s.moved) { s.moved = true; try { dom.setPointerCapture(e.pointerId) } catch (err) { /* ignore */ } }
@@ -57,18 +58,18 @@ async function init(THREE, el, api, selRef) {
       else s.vel = 0
       if (Math.abs(s.tilt) > 0.02) { s.tilt *= Math.max(0, 1 - dt * 5); live = true } }
     if (!live) return
-    group.rotation.set((s.tilt * Math.PI) / 180, (s.yaw * Math.PI) / 180, 0); rim.intensity = 1.2 + Math.min(2.5, Math.abs(s.vel) / 150); renderer.render(scene, cam); dirty = false }
+    group.rotation.set((s.tilt * Math.PI) / 180, (s.yaw * Math.PI) / 180, 0); rim.intensity = 2.2 + Math.min(2.5, Math.abs(s.vel) / 150); renderer.render(scene, cam); dirty = false }
   raf = requestAnimationFrame(tick)
   return () => { cancelAnimationFrame(raf); ro && ro.disconnect(); dom.removeEventListener('pointerdown', down); dom.removeEventListener('pointermove', move); dom.removeEventListener('pointerup', up); dom.removeEventListener('pointercancel', cancel)
-    faces.forEach((f) => { f.mesh.geometry.dispose(); f.mesh.material.map.dispose(); f.glow.dispose(); f.mesh.material.dispose() }); renderer.dispose(); dom.remove() }
+    faces.forEach((f) => { f.mesh.geometry.dispose(); f.mesh.material.dispose() }); renderer.dispose(); dom.remove() }
 }
 
-// Shows the CSS viewer (Fallback) while the model loads, and permanently if WebGL or the images are unavailable.
+// Shows the CSS viewer (Fallback) while the model loads, and permanently if WebGL or the model file is unavailable.
 export default forwardRef(function BodyModel3D({ levels, onSelect, Fallback }, ref) {
   const box = useRef(null), api = useRef({}), fb = useRef(null), sel = useRef(onSelect), [ready, setReady] = useState(false), lk = JSON.stringify(levels)
   sel.current = onSelect
   useEffect(() => { if (api.current.paint) api.current.paint(levels) }, [lk, ready]) // eslint-disable-line react-hooks/exhaustive-deps
-  useImperativeHandle(ref, () => ({ front: () => (ready ? api.current.go(0) : fb.current?.front()), back: () => (ready ? api.current.go(180) : fb.current?.back()), flip: () => (ready ? api.current.flip() : fb.current?.flip()) }), [ready])
+  useImperativeHandle(ref, () => ({ front: () => (ready ? api.current.go(0) : fb.current?.front()), back: () => (ready ? api.current.go(180) : fb.current?.back()) }), [ready])
   useEffect(() => { let dead = false, cleanup = null
     ;(async () => { try { const THREE = await import('three'); const c = await init(THREE, box.current, api, sel); if (dead) return c(); cleanup = c; setReady(true) } catch (e) { /* stay on the CSS viewer */ } })()
     return () => { dead = true; if (cleanup) cleanup() } }, [])
