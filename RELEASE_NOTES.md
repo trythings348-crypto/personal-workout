@@ -1,5 +1,5 @@
-# Workout OS v5.7 release notes
-Newest release: section 23.
+# Workout OS v5.7.1 release notes
+Newest release: section 24.
 
 ## 1. Run in Supabase first
 Run `supabase-v41.sql` once in the SQL editor. It is idempotent, includes everything from v1 to v4 (so earlier scripts are no longer needed), and adds `daily_metrics`, `muscle_media`, `sets.secondary_muscles`, the `muscle-media` storage bucket, and RLS policies for the anon role (needed for the iPhone Shortcut POST). It never changes or deletes existing rows.
@@ -250,3 +250,7 @@ No SQL, no new environment variables. The Garmin sync files, routes, tables and 
 - **BW + Load:** adds body weight to e1RM and records. On by default for pull-ups, chin-ups and dips of the type Bodyweight. Older workouts use the body weight saved with them.
 - **Records:** a ticked set gets PR for best e1RM (1 to 15 reps), heaviest weight, or most reps at that weight or more. Volume records are no longer marked on the set. They stay in the review under Other records.
 - Cache: `workout-os-v5.7`. `/api/` is still never cached.
+
+## 24. v5.7.1: New app icon
+
+New icon files (180, 192, 512 and maskable). Icon links use `?v=6` so browsers load the new files. Nothing else changed. iPhone keeps the old icon until the app is removed from the Home Screen and added again. Export a backup and wait for "Synced" first.

@@ -1,4 +1,4 @@
-# Workout OS v5.7
+# Workout OS v5.7.1
 Mobile-first iPhone PWA (React + Vite + Recharts + Supabase) with a localStorage fallback when Supabase is not configured.
 ```
 npm install

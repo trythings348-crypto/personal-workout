@@ -1,6 +1,6 @@
 // Workout OS service worker. A new version waits until the app asks it to take over, so it never interrupts a workout.
-const VERSION = '5.7.0'
-const CACHE = 'workout-os-v5.7'
+const VERSION = '5.7.1'
+const CACHE = 'workout-os-v5.7.1'
 const FILES = ['/', '/manifest.json', ...(self.__PRECACHE || [])] // the build fills __PRECACHE with every app file
 
 self.addEventListener('install', (e) => {
