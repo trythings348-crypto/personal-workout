@@ -1,0 +1,5 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "functions": { "api/garmin-sync.js": { "maxDuration": 60 } },
+  "crons": [{ "path": "/api/garmin-sync", "schedule": "0 5 * * *" }]
+}
